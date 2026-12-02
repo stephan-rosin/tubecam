@@ -58,6 +58,14 @@ _Avoid_: Kink (reserved for **Wall Kink**), vertex
 An edge between two **Wall Faces** stacked through the wall, running around the opening.
 _Avoid_: Step, ledge edge, shoulder
 
+**Outer Clear**:
+Said of a **Wall Face** whose **Rulings**, extended beyond its boundary nearer the outer surface, leave the **Tube** without entering the **Part**. Only such faces can be machined by **Swarf Contour**.
+_Avoid_: Accessible, visible, open
+
+**Undercut Wall Face**:
+A **Wall Face** that is not **Outer Clear**, typically the underside of a lip of **Part** overhanging the opening. In the MVP it is remodelled to be **Outer Clear** instead of machined.
+_Avoid_: Overhang face, back face, negative draft
+
 ### Machining
 
 **Swarf Contour**:
