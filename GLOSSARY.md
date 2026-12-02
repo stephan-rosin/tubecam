@@ -65,8 +65,20 @@ A strategy that machines a chain of **Wall Faces** with the tool flank lying alo
 _Avoid_: Flank milling (as a strategy name), side milling, contouring
 
 **Clearing**:
-A strategy that roughs out the material of a **Cut** to chips in layers with a fixed tool axis, leaving **Wall Allowance** on the **Wall Faces** for a **Swarf Contour**.
+A strategy that roughs out the material of a **Cut** to chips in **Layers** with a fixed tool axis, leaving **Wall Allowance** on the **Wall Faces** for a **Swarf Contour**.
 _Avoid_: Pocketing, adaptive clearing, roughing (roughing is any **Pass** that leaves **Wall Allowance**)
+
+**Layer**:
+One slice of a **Clearing** at a single depth along its fixed tool axis, in which the tool clears the allowed region in rings. The **Layers** are equal shares of the total depth and never deeper apart than the maximum the user sets.
+_Avoid_: Level, step-down, Pass (a **Pass** follows **Wall Faces**)
+
+**Stepover**:
+The distance between neighbouring rings within a **Layer**.
+_Avoid_: Step-over width, radial step, cut width
+
+**Shadow Rule**:
+The rule that limits a **Clearing** to tool positions where the whole tool, from its tip to beyond the **Tube**, keeps the **Wall Allowance** from the **Part**. Material behind an overhang lies in the shadow and needs another tool axis.
+_Avoid_: Visibility check, undercut check
 
 **Slug**:
 The piece of **Tube** material inside a **Cut** that a **Swarf Contour** frees in one piece instead of milling it to chips.
