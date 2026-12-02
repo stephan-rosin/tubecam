@@ -7,8 +7,20 @@ A Grasshopper plugin that generates 5-axis milling toolpaths for cutting opening
 ### Geometry
 
 **Tube**:
-The straight, thick-walled workpiece with a constant circular or elliptical cross-section along its axis.
+The straight, thick-walled workpiece with a constant circular or elliptical cross-section along its axis, bounded by an outer and an inner contour and two end faces perpendicular to the axis.
 _Avoid_: Pipe, stock, raw part, workpiece (when the tube is meant)
+
+**Wall Normal**:
+The outward normal of the **Tube**'s outer contour at a point, perpendicular to the axis. On an elliptical **Tube** it differs from the direction away from the axis.
+_Avoid_: Radial, radius direction
+
+**Wall Thickness**:
+The distance from a point on the outer contour, along the inward **Wall Normal**, to the inner contour. On an elliptical **Tube** it may vary around the circumference.
+_Avoid_: Wall, gauge
+
+**Tube Frame**:
+A plane on the **Tube** axis at the centre of its start end face, X along the axis into the **Tube**, Y along the major semi-axis. It helps place the **Tube** relative to the Base measured on the robot.
+_Avoid_: Tube origin, workpiece frame, Base
 
 **Cut**:
 An opening through the **Tube** wall, such as a window, slot or saddle notch, defined by one **Cut Body**.
