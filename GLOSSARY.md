@@ -68,6 +68,14 @@ _Avoid_: Overhang face, back face, negative draft
 
 ### Machining
 
+**Operation**:
+One application of a strategy, such as **Swarf Contour** or **Clearing**, to a **Cut** with its own **Tool** and settings, producing one **Toolpath**. The user puts the **Operations** in machining order.
+_Avoid_: Job, step, feature, process
+
+**Tool**:
+The flat end mill an **Operation** uses, described by its diameter, flute length and **Stick-out**.
+_Avoid_: Cutter, mill (when the definition is meant)
+
 **Swarf Contour**:
 A strategy that machines a chain of **Wall Faces** with the tool flank lying along each **Ruling**, cutting a slot of tool width around the opening in several **Passes** at increasing depth.
 _Avoid_: Flank milling (as a strategy name), side milling, contouring
