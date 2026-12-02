@@ -108,6 +108,44 @@ _Avoid_: Collision (reserved for holder and spindle), overcut, violation
 The penetration of the tool into the **Part** that is still accepted as touching, not as a **Gouge**.
 _Avoid_: Collision tolerance, safety distance, clearance
 
+### Linking
+
+**Retract Surface**:
+The surface around the **Tube** at the **Retract Distance** from its outer surface, extended beyond both end faces, on which the tool travels between **Toolpaths**.
+_Avoid_: Clearance plane, safe zone, retract plane
+
+**Retract Distance**:
+The distance of the **Retract Surface** from the **Tube**'s outer surface, measured along the **Wall Normal**.
+_Avoid_: Clearance height, retract height
+
+**Safety Distance**:
+The distance before the material, measured along the tool axis, where the tool switches from rapid to plunge feed on an **Approach** and back on a **Retract**.
+_Avoid_: Feed height, approach distance
+
+**Approach**:
+The straight move along the tool axis from the **Retract Surface** into the material.
+_Avoid_: Entry, plunge (when the whole move is meant)
+
+**Retract**:
+The straight move along the tool axis from the material back to the **Retract Surface**.
+_Avoid_: Lift, exit
+
+**Link**:
+A move on the **Retract Surface** around the **Tube** that joins the end of one **Toolpath** to the start of the next.
+_Avoid_: Transition, jump, connection move
+
+**Ramp**:
+A descent of the tool along its path to the depth of the next **Pass**, at a set angle, without leaving the slot.
+_Avoid_: Plunge (when a ramp is meant), helix
+
+**Lead In**:
+The start of a **Finishing Pass**, where the tool, moving forward, blends from the **Wall Allowance** onto the **Wall Face**.
+_Avoid_: Entry arc, approach
+
+**Lead Out**:
+The end of a **Finishing Pass**, where the tool, moving forward, blends off the **Wall Face** by the **Wall Allowance**.
+_Avoid_: Exit arc, departure
+
 ### Output
 
 **Toolpath**:
