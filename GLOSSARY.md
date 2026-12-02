@@ -58,6 +58,44 @@ _Avoid_: Kink (reserved for **Wall Kink**), vertex
 An edge between two **Wall Faces** stacked through the wall, running around the opening.
 _Avoid_: Step, ledge edge, shoulder
 
+### Machining
+
+**Swarf Contour**:
+A strategy that machines a chain of **Wall Faces** with the tool flank lying along each **Ruling**, cutting a slot of tool width around the opening in several **Passes** at increasing depth.
+_Avoid_: Flank milling (as a strategy name), side milling, contouring
+
+**Clearing**:
+A strategy that roughs out the material of a **Cut** to chips in layers with a fixed tool axis, leaving **Wall Allowance** on the **Wall Faces** for a **Swarf Contour**.
+_Avoid_: Pocketing, adaptive clearing, roughing (roughing is any **Pass** that leaves **Wall Allowance**)
+
+**Slug**:
+The piece of **Tube** material inside a **Cut** that a **Swarf Contour** frees in one piece instead of milling it to chips.
+_Avoid_: Core, scrap, offcut
+
+**Tab**:
+A thin bridge of material left at the inner boundary of a **Wall Face** that holds the **Slug** in place until it is broken out by hand.
+_Avoid_: Bridge, holding tag, micro-joint
+
+**Wall Allowance**:
+The material thickness left on the **Wall Faces** by roughing **Passes**, removed by the **Finishing Pass**.
+_Avoid_: Stock to leave, offset, oversize
+
+**Finishing Pass**:
+The last **Pass** of a **Swarf Contour**, cutting the full depth of the **Wall Faces** in one run without **Wall Allowance**.
+_Avoid_: Spring pass, final cut
+
+**Pass**:
+One run of the tool along the selected **Wall Faces** at a single depth.
+_Avoid_: Loop, lap, cycle
+
+**Depth Step**:
+The distance along the **Ruling** between two consecutive **Passes**. It is an equal share of the local **Ruling** length, so it varies around the opening and never exceeds the maximum the user sets.
+_Avoid_: Step-down, axial step, cut depth
+
+**Overrun**:
+The distance the tool tip travels past the inner boundary of a **Wall Face**, along its extended **Ruling**, on the last **Pass**, so no burr or skin remains at the **Inner Rim**.
+_Avoid_: Breakthrough depth, overcut, overtravel
+
 ### Output
 
 **Toolpath**:
