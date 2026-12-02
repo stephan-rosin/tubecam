@@ -23,7 +23,7 @@ A plane on the **Tube** axis at the centre of its start end face, X along the ax
 _Avoid_: Tube origin, workpiece frame, Base
 
 **Cut**:
-An opening through the **Tube** wall, such as a window, slot or saddle notch, defined by one **Cut Body**.
+A single connected opening through the **Tube** wall, such as a window, slot or saddle notch, defined by one **Cut Body**.
 _Avoid_: Hole (reserved for round drilled or helically milled openings), cutout, breakthrough
 
 **Cut Body**:
@@ -35,8 +35,28 @@ The material that must remain: the **Tube** minus all **Cut Bodies**. The tool m
 _Avoid_: Finished part, check geometry
 
 **Wall Face**:
-A face of a **Cut Body** that runs through the **Tube** wall and that the tool flank follows.
+A face of a **Cut Body** that lies in the **Tube** wall and bounds the opening of a **Cut**; the tool flank follows it. Several **Wall Faces** may lie side by side around the opening or stacked through the wall.
 _Avoid_: Drive surface, side face
+
+**Outer Rim**:
+The curve where the **Wall Faces** of a **Cut** meet the **Tube**'s outer surface: the edge of the opening on the outside of the **Part**.
+_Avoid_: Outer contour (that is the **Tube** cross-section), cut edge, cut line
+
+**Inner Rim**:
+The curve where the **Wall Faces** of a **Cut** meet the **Tube**'s inner surface: the edge of the opening in the bore of the **Part**.
+_Avoid_: Inner contour (that is the **Tube** cross-section), cut edge, cut line
+
+**Ruling**:
+A straight line across a **Wall Face**, from its boundary nearer the outer surface to its boundary nearer the inner surface, along which the tool flank lies. On a **Wall Face** spanning the whole wall it runs from the **Outer Rim** to the **Inner Rim**.
+_Avoid_: Generator, sync line, isoline
+
+**Corner**:
+An edge between two **Wall Faces** lying side by side around the opening, running from the outer towards the inner surface.
+_Avoid_: Kink (reserved for **Wall Kink**), vertex
+
+**Wall Kink**:
+An edge between two **Wall Faces** stacked through the wall, running around the opening.
+_Avoid_: Step, ledge edge, shoulder
 
 ### Output
 
