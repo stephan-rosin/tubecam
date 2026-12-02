@@ -96,6 +96,18 @@ _Avoid_: Step-down, axial step, cut depth
 The distance the tool tip travels past the inner boundary of a **Wall Face**, along its extended **Ruling**, on the last **Pass**, so no burr or skin remains at the **Inner Rim**.
 _Avoid_: Breakthrough depth, overcut, overtravel
 
+**Stick-out**:
+The free length of the tool from its tip to the holder.
+_Avoid_: Tool length, overhang, gauge length
+
+**Gouge**:
+A place where the tool enters the **Part** deeper than the **Gouge Tolerance**.
+_Avoid_: Collision (reserved for holder and spindle), overcut, violation
+
+**Gouge Tolerance**:
+The penetration of the tool into the **Part** that is still accepted as touching, not as a **Gouge**.
+_Avoid_: Collision tolerance, safety distance, clearance
+
 ### Output
 
 **Toolpath**:
