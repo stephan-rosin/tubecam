@@ -33,8 +33,20 @@ The ordered sequence of **Toolpath Planes** that machines one or more **Cuts**.
 _Avoid_: Path, trajectory, program
 
 **Toolpath Plane**:
-A single tool pose along a **Toolpath**, the plugin's final output, handed to the downstream robot plugin.
+A single tool pose along a **Toolpath**, the plugin's final output, handed to the downstream robot plugin. Its origin is the centre of the tool tip, its Z axis is the tool axis pointing into the material, and its X axis sets the **Roll**.
 _Avoid_: Frame, target, pose
+
+**Roll**:
+The rotation of the tool about its own axis. It does not change the cut, only the robot's wrist pose.
+_Avoid_: Spin, twist, A6 angle
+
+**Robot Position**:
+The point where the robot stands, relative to the **Tube**. The **Roll** turns each **Toolpath Plane** to face it.
+_Avoid_: Robot base, Base (the Base is the calibrated frame in the robot plugin)
+
+**Roll Offset**:
+A fixed angle added to the **Roll** of every **Toolpath Plane** in a **Toolpath**, set by the user to suit the spindle mounting and the robot's reach.
+_Avoid_: Rotation, twist angle
 
 **Stock Simulation**:
 A visual estimate of the **Tube** material remaining after a **Toolpath** has run.
