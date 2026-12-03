@@ -7,7 +7,7 @@ namespace TubeCam.Core.Strategies;
 
 /// <summary>
 /// The Tabs of a Swarf Contour along its chain. Inside a Tab the tip stays Tab Height above the inner end of the
-/// offset Ruling over Tab Width of tip path; beside it the allowed depth grows at 45°, one millimetre deeper per
+/// offset Ruling over Tab Width plus the tool diameter of tip path (so Tab Width of material is left at full Tab Height); beside it the allowed depth grows at 45°, one millimetre deeper per
 /// millimetre of tip travel across the tool axis.
 /// </summary>
 internal sealed class SwarfTabs
@@ -19,7 +19,7 @@ internal sealed class SwarfTabs
     private const double GridStep = 0.05;
 
     private readonly CutChain _chain;
-    private readonly double _width;
+    private readonly double _plateau;
     private readonly double _height;
     private readonly IReadOnlyList<Tab> _tabs;
 
@@ -27,10 +27,10 @@ internal sealed class SwarfTabs
     /// <param name="Scale">Tip travel across the tool axis per unit of chain parameter at the Tab.</param>
     private readonly record struct Tab(double Centre, double Scale);
 
-    private SwarfTabs(CutChain chain, double width, double height, IReadOnlyList<Tab> tabs)
+    private SwarfTabs(CutChain chain, double width, double radius, double height, IReadOnlyList<Tab> tabs)
     {
         _chain = chain;
-        _width = width;
+        _plateau = width + 2 * radius;
         _height = height;
         _tabs = tabs;
     }
@@ -60,7 +60,7 @@ internal sealed class SwarfTabs
         else centres = [];
 
         var tabs = centres.Order().Select(c => new Tab(c, placement.Scale(c))).ToList();
-        return Result<SwarfTabs>.Success(new SwarfTabs(chain, strategy.TabWidth, strategy.TabHeight, tabs), diagnostics);
+        return Result<SwarfTabs>.Success(new SwarfTabs(chain, strategy.TabWidth, settings.Tool.Radius, strategy.TabHeight, tabs), diagnostics);
     }
 
     /// <summary>
@@ -72,7 +72,7 @@ internal sealed class SwarfTabs
         var depth = double.PositiveInfinity;
         foreach (var tab in _tabs)
         {
-            var beside = Math.Max(0, Distance(_chain, t, tab.Centre) * tab.Scale - _width / 2);
+            var beside = Math.Max(0, Distance(_chain, t, tab.Centre) * tab.Scale - _plateau / 2);
             depth = Math.Min(depth, length - _height + beside);
         }
         return Math.Max(depth, 0);
@@ -85,7 +85,7 @@ internal sealed class SwarfTabs
     }
 
     /// <summary>
-    /// Where Tabs may lie on a chain. A Tab reaches from its middle by half the Tab Width plus a flank as long as
+    /// Where Tabs may lie on a chain. A Tab reaches from its middle by half the Tab Width plus the tool radius plus a flank as long as
     /// the deepest Pass is below the Tab (Tab Height plus Overrun), and keeps the tool radius from every Corner,
     /// from the Lead In and overlap region (two Lead Lengths from a closed chain's start in the Milling
     /// Direction) and from the ends of an open chain.
@@ -105,7 +105,7 @@ internal sealed class SwarfTabs
             _chain = chain;
             _settings = settings;
             _strategy = strategy;
-            _reach = strategy.TabWidth / 2 + strategy.TabHeight + strategy.Overrun;
+            _reach = strategy.TabWidth / 2 + settings.Tool.Radius + strategy.TabHeight + strategy.Overrun;
             _sign = strategy.MillingDirection == MillingDirection.Climb ? -1 : 1;
             if (chain.IsClosed)
             {
