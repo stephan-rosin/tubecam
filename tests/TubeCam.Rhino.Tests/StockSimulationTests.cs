@@ -4,6 +4,7 @@ using TubeCam.Core.Strategies;
 using TubeCam.Core.Toolpaths;
 using static TubeCam.Rhino.Tests.TubeBreps;
 using CoreMesh = TubeCam.Core.Geometry.TriangleMesh;
+using CoreBox = TubeCam.Core.Geometry.BoundingBox;
 using CorePoint = TubeCam.Core.Geometry.Point;
 
 namespace TubeCam.Rhino.Tests;
@@ -60,5 +61,22 @@ public class StockSimulationTests
             Assert.That(box.Min.Y, Is.GreaterThan(0));
             Assert.That(box.Max.Y, Is.LessThan(25.5));
         });
+    }
+
+    [Test]
+    public void A_stock_cut_exactly_on_lattice_planes_converts_to_a_valid_Rhino_mesh()
+    {
+        var tube = TubeDetection.Detect(CutBreps.Tube(), Tol).Value;
+        var frame = tube.Frame;
+        var domain = new CoreBox(new CorePoint(100, 15, -8), new CorePoint(130, 27, 8));
+        var stock = TriDexelStock.Create(tube, domain, 0.25);
+        // Tool floor on a lattice plane and flanks touching lattice points: crossings land on cell faces, as when a
+        // box Cut Body's faces fall on the lattice in Grasshopper.
+        for (var z = -6.0; z <= 6.0; z += 0.25)
+            stock.Subtract(new ToolStamp(frame.PointAt(115, 22, z), frame.YAxis, 2, 20));
+
+        var mesh = RhinoMeshConvert.ToRhino(stock.Mesh());
+
+        Assert.That(mesh.IsValidWithLog(out var log), Is.True, log);
     }
 }

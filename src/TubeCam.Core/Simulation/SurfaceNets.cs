@@ -14,6 +14,9 @@ internal sealed class SurfaceNets(TriDexelStock stock)
     // Lattice points closer than this fraction of the spacing to an interval end count as inside.
     private const double EndSlack = 1e-4;
 
+    // Twice the area, relative to a cell face, below which a triangle counts as degenerate.
+    private const double DegenerateArea = 1e-6;
+
     private readonly int _nx = stock.Counts[0];
     private readonly int _ny = stock.Counts[1];
     private readonly int _nz = stock.Counts[2];
@@ -66,8 +69,19 @@ internal sealed class SurfaceNets(TriDexelStock stock)
 
         var frame = stock.Tube.Frame;
         var min = stock.Min;
-        var vertices = local.Select(q => frame.PointAt(min.X + q.X * h, min.Y + q.Y * h, min.Z + q.Z * h));
-        return new TriangleMesh(vertices, faces);
+        var vertices = local.Select(q => frame.PointAt(min.X + q.X * h, min.Y + q.Y * h, min.Z + q.Z * h)).ToArray();
+        return new TriangleMesh(vertices, faces.Where(f => !IsDegenerate(vertices, f)));
+    }
+
+    /// <summary>
+    /// Where a surface runs through lattice points, crossings sit on cell faces and the vertices of neighbouring
+    /// cells coincide or line up; such triangles have no area and make Rhino reject the mesh.
+    /// </summary>
+    private bool IsDegenerate(Point[] vertices, (int A, int B, int C) face)
+    {
+        var (a, b, c) = (vertices[face.A], vertices[face.B], vertices[face.C]);
+        var h = stock.Spacing;
+        return (b - a).Cross(c - a).Length < DegenerateArea * h * h;
     }
 
     /// <summary>Material at the low end of an edge means the surface faces along +axis; the cells run CCW about it.</summary>

@@ -14,6 +14,8 @@ public static class RhinoMeshConvert
         result.Vertices.AddVertices(mesh.Vertices.Select(p => new Point3d(p.X, p.Y, p.Z)));
         result.Faces.Capacity = mesh.TriangleCount;
         result.Faces.AddFaces(mesh.Faces.Select(f => new MeshFace(f.A, f.B, f.C)));
+        // Rhino's degeneracy test is its own; a face it rejects would make the whole mesh invalid.
+        if (result.Faces.CullDegenerateFaces() > 0) result.Compact();
         result.Normals.ComputeNormals();
         return result;
     }

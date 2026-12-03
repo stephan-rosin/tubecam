@@ -103,7 +103,11 @@ internal static class TubeRest
         var first = vertices.Count;
         vertices.AddRange(polygon.Select(p => frame.PointAt(p.X, p.Y, p.Z)));
         for (var i = 1; i + 1 < polygon.Count; i++)
+        {
+            // Clipping can put a polygon corner on the line through two others; that fan triangle has no area.
+            if ((polygon[i] - polygon[0]).Cross(polygon[i + 1] - polygon[0]).Length < 1e-9) continue;
             faces.Add(flip ? (first, first + i + 1, first + i) : (first, first + i, first + i + 1));
+        }
     }
 
     private static double Coordinate(Point p, int axis) => axis switch

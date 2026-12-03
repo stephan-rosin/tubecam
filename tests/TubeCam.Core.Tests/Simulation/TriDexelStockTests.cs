@@ -166,6 +166,27 @@ public class TriDexelStockTests
         });
     }
 
+    [Test]
+    public void A_stock_cut_exactly_on_lattice_planes_meshes_without_degenerate_triangles()
+    {
+        var tube = TubeFixtures.Circular();
+        var stock = TriDexelStock.Create(tube, TopWall, Spacing);
+        var frame = tube.Frame;
+        // Tool floor on the lattice plane y = 22 and flanks touching the lattice planes x = 8 and x = 12.
+        for (var z = -6.0; z <= 6.0; z += 0.25)
+        {
+            var tip = frame.PointAt(10, 22, z);
+            stock.Subtract(new ToolStamp(tip, frame.YAxis, 2, 20));
+        }
+
+        var mesh = stock.Mesh();
+
+        var degenerate = Enumerable.Range(0, mesh.TriangleCount).Select(mesh.Triangle).Count(t =>
+            Math.Min(Math.Min(t.A.DistanceTo(t.B), t.B.DistanceTo(t.C)), t.C.DistanceTo(t.A)) < 1e-6
+            || (t.B - t.A).Cross(t.C - t.A).Length < 1e-9);
+        Assert.That(degenerate, Is.Zero);
+    }
+
     /// <summary>Distance to the nearest of outer surface, inner surface and start end face (fixture: circular).</summary>
     private static double DistanceToWallSurface(Tube tube, Point world)
     {
