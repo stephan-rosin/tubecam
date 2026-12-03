@@ -11,10 +11,11 @@ namespace TubeCam.Rhino.Tests;
 public class SwarfContourTests
 {
     [Test]
-    public void A_detected_slot_gives_Toolpath_Planes_that_keep_the_tool_radius_from_its_Wall_Faces_in_Rhino()
+    public void A_detected_slot_gives_Toolpath_Planes_that_keep_the_tool_radius_from_its_Wall_Faces_and_no_Gouges_in_Rhino()
     {
         var tube = TubeDetection.Detect(CutBreps.Tube(), Tol).Value;
-        var cut = CutDetection.Detect(tube, [CutBreps.Slot()], Tol).Value.Single();
+        var part = PartBuilder.Build(tube, [CutBreps.Slot()], Tol).Value.Part;
+        var cut = CutDetection.Detect(tube, [CutBreps.Slot()], Tol).Value.Single().WithPart(part);
         var settings = new OperationSettings
         {
             Tool = Tool.Create(6, 20).Value,
@@ -35,6 +36,7 @@ public class SwarfContourTests
         Assert.Multiple(() =>
         {
             Assert.That(planes, Has.Count.GreaterThan(10));
+            Assert.That(toolpath.Value.Gouges, Is.Empty);
             foreach (var (plane, i) in planes.Select((p, i) => (p, i)))
             {
                 var flat = new CorePoint(plane.Origin.X, 0, plane.Origin.Z);

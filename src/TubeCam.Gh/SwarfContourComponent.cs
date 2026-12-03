@@ -22,6 +22,7 @@ public sealed class SwarfContourComponent : OperationComponent
     private const string RampAngle = "Ramp Angle";
     private const string MillingDirection = "Milling Direction";
     private const string StartPoint = "Start Point";
+    private const string GougeTolerance = "Gouge Tolerance";
     private const string FinishingPass = "Finishing Pass";
     private const string WallAllowance = "Wall Allowance";
     private const string Overrun = "Overrun";
@@ -60,6 +61,8 @@ public sealed class SwarfContourComponent : OperationComponent
         new OptionalInput(StartPoint, "SP",
             "Where a closed chain starts: the closest point on its outer boundary; default the middle of the longest Wall Face",
             () => new Param_Point()),
+        OptionalInput.Number(GougeTolerance, "GT",
+            "Depth in mm the tool may enter the Part before it counts as a Gouge; default 0.05"),
         new OptionalInput(FinishingPass, "FP",
             "Whether a Finishing Pass cuts the full depth plus Overrun in one run after roughing; default true",
             () => new Param_Boolean()),
@@ -103,6 +106,8 @@ public sealed class SwarfContourComponent : OperationComponent
     protected override void RegisterOutputParams(GH_OutputParamManager pManager)
     {
         pManager.AddParameter(new ToolpathParameter(), "Toolpath", "TP", "The Toolpath of this Operation", GH_ParamAccess.item);
+        pManager.AddParameter(new GougeParameter(), "Gouges", "G",
+            "Every Toolpath Plane where the tool enters the Part deeper than the Gouge Tolerance", GH_ParamAccess.list);
     }
 
     protected override void Solve(IGH_DataAccess da)
@@ -134,6 +139,7 @@ public sealed class SwarfContourComponent : OperationComponent
             RobotPosition = RhinoConvert.ToCore(robot),
             RollOffset = Optional(da, RollOffset, 0.0) * Math.PI / 180,
             Density = pointDensity,
+            GougeTolerance = Optional(da, GougeTolerance, 0.05),
             Linking = new LinkingSettings
             {
                 RetractDistance = Optional(da, RetractDistance, linking.RetractDistance),
@@ -165,7 +171,9 @@ public sealed class SwarfContourComponent : OperationComponent
             Overrun = Optional(da, Overrun, strategy.Overrun),
             FinishingFeedRate = OptionalOrNull(da, FinishingFeedRate),
         };
-        if (TryGetValue(strategy.Plan(cut.Value, settings), out var toolpath)) da.SetData(0, new ToolpathGoo(toolpath));
+        if (!TryGetValue(strategy.Plan(cut.Value, settings), out var toolpath)) return;
+        da.SetData(0, new ToolpathGoo(toolpath));
+        da.SetDataList(1, toolpath.Gouges.Select(g => new GougeGoo(g)));
     }
 
     /// <summary>Null when the input is absent or empty, so the default can depend on other inputs.</summary>

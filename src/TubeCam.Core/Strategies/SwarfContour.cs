@@ -2,6 +2,7 @@ using TubeCam.Core.Cuts;
 using TubeCam.Core.Diagnostics;
 using TubeCam.Core.Geometry;
 using TubeCam.Core.Linking;
+using TubeCam.Core.Parts;
 using TubeCam.Core.Toolpaths;
 
 namespace TubeCam.Core.Strategies;
@@ -47,6 +48,8 @@ public sealed record SwarfContour : IStrategy
             errors.Add(ToolpathErrors.NotPositive("Finishing Feed Rate", finishingFeed));
         if (errors.Count > 0) return Result<Toolpath>.Failure(errors);
 
+        if (cut.Part is not { } part) return Result<Toolpath>.Failure(ToolpathErrors.NoPart);
+
         var chainResult = cut.Chain();
         if (!chainResult.HasValue) return Result<Toolpath>.Failure(chainResult.Diagnostics);
         var chain = chainResult.Value;
@@ -57,7 +60,10 @@ public sealed record SwarfContour : IStrategy
 
         var stations = SwarfPasses.Build(cut, chain, settings, this);
         var entries = new Linker(cut.Tube, settings).Segment(Entries(stations, settings, FinishingFeedRate ?? settings.FeedRate));
-        return Result<Toolpath>.Success(new Toolpath(entries, settings, [cut]), chainResult.Diagnostics);
+        var gouges = GougeCheck.Find(entries.Select(e => e.Plane).ToList(), part, settings.Tool, settings.GougeTolerance);
+        var diagnostics = chainResult.Diagnostics.ToList();
+        if (gouges.Count > 0) diagnostics.Add(ToolpathErrors.Gouges(gouges));
+        return Result<Toolpath>.Success(new Toolpath(entries, settings, [cut], gouges), diagnostics);
     }
 
     /// <summary>

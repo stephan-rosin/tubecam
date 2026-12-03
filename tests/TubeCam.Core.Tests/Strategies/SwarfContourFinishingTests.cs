@@ -1,5 +1,6 @@
 using TubeCam.Core.Cuts;
 using TubeCam.Core.Geometry;
+using TubeCam.Core.Parts;
 using TubeCam.Core.Strategies;
 using TubeCam.Core.Tests.Tubes;
 using TubeCam.Core.Toolpaths;
@@ -26,11 +27,12 @@ public class SwarfContourFinishingTests
         RobotPosition = new Point(250, -1500, 600),
     };
 
-    private static Cut CutOf(params WallFace[] faces)
+    private static Cut CutOf(TriangleMesh body, params WallFace[] faces)
     {
-        var cut = Cut.Create(TubeFixtures.Circular(), faces, DocTolerance);
+        var tube = TubeFixtures.Circular();
+        var cut = Cut.Create(tube, faces, DocTolerance);
         Assert.That(cut.HasValue, Is.True, string.Join("; ", cut.Diagnostics.Select(d => d.Message)));
-        return cut.Value;
+        return cut.Value.WithPart(Part.Compose(tube, [body]));
     }
 
     private static Toolpath Plan(Cut cut, SwarfContour strategy, OperationSettings? settings = null)
@@ -62,7 +64,7 @@ public class SwarfContourFinishingTests
     [Test]
     public void Roughing_Passes_keep_the_Wall_Allowance_and_the_Finishing_Pass_touches_the_faces_over_full_depth_plus_Overrun()
     {
-        var cutting = Cutting(Plan(CutOf(BoxWindow()), Finishing));
+        var cutting = Cutting(Plan(CutOf(SwarfContourRoughingTests.WindowBox, BoxWindow()), Finishing));
         var lastRoughing = cutting.FindLastIndex(e => e.Motion == MotionType.Feed && e.FeedRate == Feed);
         var roughing = cutting.Take(lastRoughing + 1).Select(e => e.Plane.Origin).Where(p => !NearBoxCorner(p)).ToList();
         var finishing = cutting.Where(IsFinishing).Select(e => e.Plane.Origin).Where(p => !NearBoxCorner(p)).ToList();
@@ -87,7 +89,7 @@ public class SwarfContourFinishingTests
     public void Closed_chain_Lead_In_blends_onto_the_face_over_Lead_Length_and_the_overlap_runs_Lead_Length_past_the_start()
     {
         // Climb on the face y = 10 travels towards −x from the start x = 220; Lead Length is the tool diameter.
-        var finishing = FinishingFromDescent(Cutting(Plan(CutOf(BoxWindow()), Finishing)));
+        var finishing = FinishingFromDescent(Cutting(Plan(CutOf(SwarfContourRoughingTests.WindowBox, BoxWindow()), Finishing)));
         var leadIn = finishing.TakeWhile(p => p.Y < 7 - 1e-9).Append(finishing.First(p => p.Y >= 7 - 1e-9)).ToList();
         var lastContact = finishing.FindLastIndex(p => p.Y >= 7 - 1e-9);
         var leadOut = finishing.Skip(lastContact).ToList();
@@ -110,7 +112,7 @@ public class SwarfContourFinishingTests
     {
         var settings = Settings() with { Linking = new LinkingSettings { LeadLength = 10 } };
 
-        var finishing = Cutting(Plan(CutOf(BoxWindow()), Finishing, settings)).Where(IsFinishing).Select(e => e.Plane.Origin).ToList();
+        var finishing = Cutting(Plan(CutOf(SwarfContourRoughingTests.WindowBox, BoxWindow()), Finishing, settings)).Where(IsFinishing).Select(e => e.Plane.Origin).ToList();
 
         Assert.That(finishing.First(p => p.Y >= 7 - 1e-9).X, Is.EqualTo(210).Within(1e-6));
     }
@@ -120,7 +122,7 @@ public class SwarfContourFinishingTests
     {
         // The notch y −5..5 up to x = 150 is open at x = 100. Climb runs in along y = −5 and out along y = +5, both
         // ends beyond the end face at x = 77.
-        var finishing = FinishingFromDescent(Cutting(Plan(CutOf(BoxNotch()), Finishing)));
+        var finishing = FinishingFromDescent(Cutting(Plan(CutOf(SwarfContourRoughingTests.NotchBox, BoxNotch()), Finishing)));
         var beyond = StartFaceX - (Tool6.Radius + 20);
         var depth = finishing[1].Z;
 
@@ -144,7 +146,7 @@ public class SwarfContourFinishingTests
     [Test]
     public void The_Finishing_Pass_with_its_Lead_In_Out_and_overlap_runs_at_the_Finishing_Feed_Rate()
     {
-        var cutting = Cutting(Plan(CutOf(BoxWindow()), Finishing));
+        var cutting = Cutting(Plan(CutOf(SwarfContourRoughingTests.WindowBox, BoxWindow()), Finishing));
         var lastRoughing = cutting.FindLastIndex(e => e.Motion == MotionType.Feed && e.FeedRate == Feed);
         var afterRoughing = cutting.Skip(lastRoughing + 1).ToList();
 
@@ -161,7 +163,7 @@ public class SwarfContourFinishingTests
     [Test]
     public void Finishing_Feed_Rate_defaults_to_the_Feed_Rate()
     {
-        var cutting = Cutting(Plan(CutOf(BoxWindow()), new SwarfContour { MaxDepthStep = 2 }));
+        var cutting = Cutting(Plan(CutOf(SwarfContourRoughingTests.WindowBox, BoxWindow()), new SwarfContour { MaxDepthStep = 2 }));
 
         Assert.That(cutting.Where(e => e.Motion == MotionType.Feed).Select(e => e.FeedRate), Is.All.EqualTo(Feed));
     }
@@ -169,7 +171,7 @@ public class SwarfContourFinishingTests
     [Test]
     public void Without_a_Finishing_Pass_there_is_no_Wall_Allowance_and_the_last_roughing_Pass_takes_the_Overrun()
     {
-        var cut = CutOf(BoxWindow());
+        var cut = CutOf(SwarfContourRoughingTests.WindowBox, BoxWindow());
         var cutting = Cutting(Plan(cut, Finishing with { FinishingPass = false }));
         var tips = cutting.Select(e => e.Plane.Origin).ToList();
         var awayFromCorners = tips.Where(p => !NearBoxCorner(p)).ToList();
@@ -199,7 +201,7 @@ public class SwarfContourFinishingTests
     {
         // The tip circles at radius 2 inside the hole of radius 5; Lead In, overlap and Lead Out cover 3 × 6 mm.
         var settings = Settings() with { Linking = new LinkingSettings { RampAngle = rampDegrees * Math.PI / 180 } };
-        var toolpath = Plan(CutOf(CylinderHole(250, 5)), Finishing, settings);
+        var toolpath = Plan(CutOf(SwarfContourRoughingTests.HoleBody, CylinderHole(250, 5)), Finishing, settings);
         var entries = toolpath.Entries.ToList();
         var finishing = entries.Skip(entries.FindIndex(IsFinishing) - 1).Where(e => e.Motion == MotionType.Plunge || IsFinishing(e))
             .Select(e => e.Plane).ToList();
@@ -223,13 +225,25 @@ public class SwarfContourFinishingTests
     }
 
     [Test]
+    public void The_Finishing_Pass_on_a_slot_touches_the_Part_without_Gouges()
+    {
+        var toolpath = Plan(CutOf(SlotBody(), Slot()), Finishing);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(toolpath.Entries.Count(IsFinishing), Is.GreaterThan(10));
+            Assert.That(toolpath.Gouges, Is.Empty);
+        });
+    }
+
+    [Test]
     public void A_flute_shorter_than_the_longest_Ruling_plus_Overrun_is_an_error_naming_the_required_length()
     {
         // The longest Rulings, at y = ±10, run from z = sqrt(525) to sqrt(300): 5.592 mm, plus 1 mm Overrun.
         var shortFlute = Tool.Create(6, 6).Value;
 
-        var refused = Finishing.Plan(CutOf(BoxWindow()), Settings(shortFlute));
-        var withoutFinishing = (Finishing with { FinishingPass = false }).Plan(CutOf(BoxWindow()), Settings(shortFlute));
+        var refused = Finishing.Plan(CutOf(SwarfContourRoughingTests.WindowBox, BoxWindow()), Settings(shortFlute));
+        var withoutFinishing = (Finishing with { FinishingPass = false }).Plan(CutOf(SwarfContourRoughingTests.WindowBox, BoxWindow()), Settings(shortFlute));
 
         Assert.Multiple(() =>
         {
@@ -245,7 +259,7 @@ public class SwarfContourFinishingTests
     {
         var strategy = input == "Overrun" ? Finishing with { Overrun = -1 } : Finishing with { WallAllowance = -0.1 };
 
-        var result = strategy.Plan(CutOf(BoxWindow()), Settings());
+        var result = strategy.Plan(CutOf(SwarfContourRoughingTests.WindowBox, BoxWindow()), Settings());
 
         Assert.That(result.Diagnostics.Single().Message, Does.StartWith(input));
     }
@@ -257,7 +271,7 @@ public class SwarfContourFinishingTests
         var strategy = input == "Finishing Feed Rate" ? Finishing with { FinishingFeedRate = 0 } : Finishing;
         var settings = input == "Lead Length" ? Settings() with { Linking = new LinkingSettings { LeadLength = 0 } } : Settings();
 
-        var result = strategy.Plan(CutOf(BoxWindow()), settings);
+        var result = strategy.Plan(CutOf(SwarfContourRoughingTests.WindowBox, BoxWindow()), settings);
 
         Assert.That(result.Diagnostics.Single().Message, Does.StartWith(input));
     }

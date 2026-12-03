@@ -1,5 +1,6 @@
 using TubeCam.Core.Diagnostics;
 using TubeCam.Core.Geometry;
+using TubeCam.Core.Parts;
 using TubeCam.Core.Tubes;
 
 namespace TubeCam.Core.Cuts;
@@ -15,14 +16,24 @@ public sealed class Cut
 
     private readonly CutChain _chain;
 
-    private Cut(Tube tube, IReadOnlyList<WallFace> wallFaces, CutChain chain)
+    private Cut(Tube tube, IReadOnlyList<WallFace> wallFaces, CutChain chain, Part? part = null)
     {
         Tube = tube;
         WallFaces = wallFaces;
         _chain = chain;
+        Part = part;
     }
 
     public Tube Tube { get; }
+
+    /// <summary>
+    /// The Tube minus all Cut Bodies, shared by every Cut of one Cut component; null until the Part is built.
+    /// Operations check their Toolpaths for Gouges against it.
+    /// </summary>
+    public Part? Part { get; }
+
+    /// <summary>This Cut with the Part it belongs to.</summary>
+    public Cut WithPart(Part part) => new(Tube, WallFaces, _chain, part);
 
     public IReadOnlyList<WallFace> WallFaces { get; }
 

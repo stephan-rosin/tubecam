@@ -1,6 +1,7 @@
 using TubeCam.Core.Cuts;
 using TubeCam.Core.Diagnostics;
 using TubeCam.Core.Geometry;
+using TubeCam.Core.Parts;
 using TubeCam.Core.Strategies;
 using TubeCam.Core.Toolpaths;
 using static TubeCam.Core.Tests.Cuts.CutFixtures;
@@ -20,11 +21,15 @@ public class SwarfContourTests
         RobotPosition = new Point(250, -1500, 600),
     };
 
-    private static Cut CutOf(params WallFace[] faces)
+    private static readonly Lazy<Part> BoxWindowPart = new(() => PartOf(BoxWindowBody()));
+    private static readonly Lazy<Part> SlotPart = new(() => PartOf(SlotBody()));
+    private static readonly Lazy<Part> DraftedPart = new(() => PartOf(WindowBody(DraftedSides())));
+
+    private static Cut CutOf(Lazy<Part> part, params WallFace[] faces)
     {
         var cut = Cut.Create(Tube, faces, DocTolerance);
         Assert.That(cut.HasValue, Is.True, string.Join("; ", cut.Diagnostics.Select(d => d.Message)));
-        return cut.Value;
+        return cut.Value.WithPart(part.Value);
     }
 
     private static Toolpath Plan(Cut cut, OperationSettings? settings = null)
@@ -65,7 +70,7 @@ public class SwarfContourTests
     [Test]
     public void Tip_lies_on_the_radius_offset_Ruling_and_Z_runs_along_the_Ruling_into_the_material()
     {
-        var cut = CutOf(PlanarWindow(DraftedSides()));
+        var cut = CutOf(DraftedPart, PlanarWindow(DraftedSides()));
         var chain = cut.Chain().Value;
 
         var planes = PassEntries(Plan(cut)).Select(e => e.Plane).ToList();
@@ -88,7 +93,7 @@ public class SwarfContourTests
     public void Flank_lies_on_the_opening_side_of_its_drafted_Wall_Face_at_the_tool_radius()
     {
         var sides = DraftedSides();
-        var cut = CutOf(PlanarWindow(sides));
+        var cut = CutOf(DraftedPart, PlanarWindow(sides));
         var chain = cut.Chain().Value;
 
         var planes = PassEntries(Plan(cut)).Select(e => e.Plane).ToList();
@@ -110,7 +115,7 @@ public class SwarfContourTests
     [Test]
     public void Flank_never_crosses_the_Wall_Faces_of_a_slot()
     {
-        var planes = Plan(CutOf(Slot())).Entries.Select(e => e.Plane).ToList();
+        var planes = Plan(CutOf(SlotPart, Slot())).Entries.Select(e => e.Plane).ToList();
 
         Assert.Multiple(() =>
         {
@@ -128,7 +133,7 @@ public class SwarfContourTests
     [Test]
     public void Toolpath_carries_Tool_Spindle_Speed_Cut_settings_and_no_Gouges()
     {
-        var cut = CutOf(BoxWindow());
+        var cut = CutOf(SlotPart, Slot());
         var settings = Settings(spindle: 24000);
 
         var toolpath = Plan(cut, settings);
@@ -146,7 +151,7 @@ public class SwarfContourTests
     [Test]
     public void Neighbouring_planes_respect_the_point_density()
     {
-        var toolpath = Plan(CutOf(Slot()));
+        var toolpath = Plan(CutOf(SlotPart, Slot()));
         var density = toolpath.Settings.Density;
         var planes = toolpath.Entries.Select(e => e.Plane).ToList();
 
@@ -161,9 +166,31 @@ public class SwarfContourTests
     }
 
     [Test]
+    public void The_flank_at_the_sharp_inner_Corners_of_a_box_window_is_reported_as_Gouges_with_a_warning()
+    {
+        // Until inner Corners are handled, the full-radius flank cuts into the next face at each of the four Corners.
+        var result = new SwarfContour { MaxDepthStep = 2 }.Plan(CutOf(BoxWindowPart, BoxWindow()), Settings());
+
+        Assert.That(result.HasValue, Is.True);
+        var gouges = result.Value.Gouges;
+        var corners = new[] { new Point(200, -10, 0), new Point(200, 10, 0), new Point(240, 10, 0), new Point(240, -10, 0) };
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.Diagnostics.Single().Severity, Is.EqualTo(Severity.Warning));
+            Assert.That(result.Diagnostics.Single().Message, Does.Contain($"{gouges.Count} Gouges"));
+            Assert.That(gouges.Select(g => g.Penetration), Is.All.GreaterThan(0.05));
+            Assert.That(gouges.Select(g => g.PlaneIndex), Is.Ordered.And.Unique);
+            foreach (var corner in corners)
+                Assert.That(gouges.Any(g => Flat(g.Location).DistanceTo(corner) < Tool6.Diameter), Is.True, $"corner {corner}");
+            foreach (var gouge in gouges)
+                Assert.That(corners.Min(c => Flat(gouge.Location).DistanceTo(c)), Is.LessThan(Tool6.Diameter), $"gouge at {gouge.Location}");
+        });
+    }
+
+    [Test]
     public void The_Toolpath_starts_and_ends_on_the_Retract_Surface_with_Approach_and_Retract_along_the_tool_axis()
     {
-        var toolpath = Plan(CutOf(PlanarWindow(DraftedSides())));
+        var toolpath = Plan(CutOf(DraftedPart, PlanarWindow(DraftedSides())));
         var entries = toolpath.Entries;
         var tube = toolpath.Cuts.Single().Tube;
 
@@ -186,7 +213,7 @@ public class SwarfContourTests
     {
         var settings = Settings(feed: 1000) with { Linking = new LinkingSettings { RapidFeedRate = 4000, RetractFeedRate = 700 } };
 
-        var toolpath = Plan(CutOf(BoxWindow()), settings);
+        var toolpath = Plan(CutOf(BoxWindowPart, BoxWindow()), settings);
 
         var expected = new Dictionary<MotionType, double>
         {
@@ -204,7 +231,7 @@ public class SwarfContourTests
     {
         var settings = Settings() with { Linking = new LinkingSettings { RetractDistance = retract, SafetyDistance = safety } };
 
-        var result = new SwarfContour { MaxDepthStep = 2 }.Plan(CutOf(BoxWindow()), settings);
+        var result = new SwarfContour { MaxDepthStep = 2 }.Plan(CutOf(BoxWindowPart, BoxWindow()), settings);
 
         Assert.Multiple(() =>
         {
@@ -229,7 +256,7 @@ public class SwarfContourTests
             _ => new LinkingSettings { RapidFeedRate = 0 },
         };
 
-        var result = new SwarfContour { MaxDepthStep = 2 }.Plan(CutOf(BoxWindow()), Settings() with { Linking = linking });
+        var result = new SwarfContour { MaxDepthStep = 2 }.Plan(CutOf(BoxWindowPart, BoxWindow()), Settings() with { Linking = linking });
 
         Assert.Multiple(() =>
         {
@@ -238,12 +265,37 @@ public class SwarfContourTests
         });
     }
 
+    [Test]
+    public void A_Cut_without_a_Part_is_refused()
+    {
+        var cut = Cut.Create(Tube, Slot(), DocTolerance).Value;
+
+        var result = new SwarfContour { MaxDepthStep = 2 }.Plan(cut, Settings());
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.HasValue, Is.False);
+            Assert.That(result.Diagnostics.Single().Message, Does.Contain("Part"));
+        });
+    }
+
+    [Test]
+    public void A_Gouge_Tolerance_that_is_not_positive_is_refused()
+    {
+        var result = new SwarfContour { MaxDepthStep = 2 }.Plan(
+            CutOf(SlotPart, Slot()), Settings() with { GougeTolerance = 0 });
+
+        Assert.That(result.Diagnostics.Single().Message, Does.Contain("Gouge Tolerance"));
+    }
+
+    private static Point Flat(Point p) => new(p.X, p.Y, 0);
+
     [TestCase(0, 18000, 1200, "Max Depth Step")]
     [TestCase(2, 0, 1200, "Spindle Speed")]
     [TestCase(2, 18000, -5, "Feed Rate")]
     public void Non_positive_inputs_are_refused_naming_the_input(double maxDepthStep, double spindle, double feed, string input)
     {
-        var result = new SwarfContour { MaxDepthStep = maxDepthStep }.Plan(CutOf(BoxWindow()), Settings(spindle: spindle, feed: feed));
+        var result = new SwarfContour { MaxDepthStep = maxDepthStep }.Plan(CutOf(BoxWindowPart, BoxWindow()), Settings(spindle: spindle, feed: feed));
 
         Assert.Multiple(() =>
         {

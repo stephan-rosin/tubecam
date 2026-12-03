@@ -36,7 +36,8 @@ public class StockSimulationTests
     public void A_Swarf_Contour_on_a_detected_slot_simulates_to_a_stock_mesh_and_the_rest_of_the_Tube()
     {
         var tube = TubeDetection.Detect(CutBreps.Tube(), Tol).Value;
-        var cut = CutDetection.Detect(tube, [CutBreps.Slot()], Tol).Value.Single();
+        var part = PartBuilder.Build(tube, [CutBreps.Slot()], Tol).Value.Part;
+        var cut = CutDetection.Detect(tube, [CutBreps.Slot()], Tol).Value.Single().WithPart(part);
         var settings = new OperationSettings
         {
             Tool = Tool.Create(6, 20).Value,
