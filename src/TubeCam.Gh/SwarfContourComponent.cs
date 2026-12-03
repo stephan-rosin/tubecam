@@ -33,6 +33,7 @@ public sealed class SwarfContourComponent : OperationComponent
     private const string TabWidth = "Tab Width";
     private const string TabHeight = "Tab Height";
     private const string WallFaceIndices = "Wall Face Indices";
+    private const string SwarfTolerance = "Swarf Tolerance";
 
     private static readonly OptionalInput[] Optionals =
     [
@@ -91,6 +92,8 @@ public sealed class SwarfContourComponent : OperationComponent
             "Indices of the Wall Faces to machine, side-by-side neighbours in any order; required when the Cut has " +
             "stacked Wall Faces; default all Wall Faces",
             () => new Param_Integer(), GH_ParamAccess.list),
+        OptionalInput.Number(SwarfTolerance, "ST",
+            "Largest deviation of the tool flank from a twisted Wall Face in mm without a warning; default 0.02"),
     ];
 
     public SwarfContourComponent()
@@ -192,6 +195,7 @@ public sealed class SwarfContourComponent : OperationComponent
             TabWidth = Optional(da, TabWidth, strategy.TabWidth),
             TabHeight = Optional(da, TabHeight, strategy.TabHeight),
             WallFaceIndices = OptionalList<int>(da, WallFaceIndices),
+            SwarfTolerance = Optional(da, SwarfTolerance, strategy.SwarfTolerance),
         };
         if (!TryGetValue(strategy.Plan(cut.Value, settings), out var toolpath)) return;
         da.SetData(0, new ToolpathGoo(toolpath));

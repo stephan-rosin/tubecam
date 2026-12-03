@@ -80,6 +80,8 @@ public class SwarfContourTests
             Assert.That(planes, Has.Count.GreaterThan(8));
             foreach (var (plane, i) in planes.Select((p, i) => (p, i)))
             {
+                // At inner Corners the tool stands where it touches both faces instead (see SwarfContourCornerTests).
+                if (chain.Corners.Any(c => c.Ruling.DistanceTo(plane.Origin, false) < Tool6.Diameter)) continue;
                 var (t, distance) = NearestOffsetRuling(chain, plane.Origin, Tool6.Radius);
                 Assert.That(distance, Is.LessThan(0.01), $"plane {i}");
                 var ruling = chain.RulingAt(t).Direction.Unitize();
@@ -162,28 +164,6 @@ public class SwarfContourTests
                 Assert.That(a.ZAxis.AngleTo(b.ZAxis), Is.LessThanOrEqualTo(density.MaxAngleStep));
                 Assert.That(a.Origin.DistanceTo(b.Origin), Is.GreaterThanOrEqualTo(density.MinPointSpacing - 1e-9));
             }
-        });
-    }
-
-    [Test]
-    public void The_flank_at_the_sharp_inner_Corners_of_a_box_window_is_reported_as_Gouges_with_a_warning()
-    {
-        // Until inner Corners are handled, the full-radius flank cuts into the next face at each of the four Corners.
-        var result = new SwarfContour { MaxDepthStep = 2 }.Plan(CutOf(BoxWindowPart, BoxWindow()), Settings());
-
-        Assert.That(result.HasValue, Is.True);
-        var gouges = result.Value.Gouges;
-        var corners = new[] { new Point(200, -10, 0), new Point(200, 10, 0), new Point(240, 10, 0), new Point(240, -10, 0) };
-        Assert.Multiple(() =>
-        {
-            Assert.That(result.Diagnostics.Single().Severity, Is.EqualTo(Severity.Warning));
-            Assert.That(result.Diagnostics.Single().Message, Does.Contain($"{gouges.Count} Gouges"));
-            Assert.That(gouges.Select(g => g.Penetration), Is.All.GreaterThan(0.05));
-            Assert.That(gouges.Select(g => g.PlaneIndex), Is.Ordered.And.Unique);
-            foreach (var corner in corners)
-                Assert.That(gouges.Any(g => Flat(g.Location).DistanceTo(corner) < Tool6.Diameter), Is.True, $"corner {corner}");
-            foreach (var gouge in gouges)
-                Assert.That(corners.Min(c => Flat(gouge.Location).DistanceTo(c)), Is.LessThan(Tool6.Diameter), $"gouge at {gouge.Location}");
         });
     }
 

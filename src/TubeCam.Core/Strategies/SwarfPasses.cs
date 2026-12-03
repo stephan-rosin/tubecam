@@ -26,12 +26,6 @@ internal readonly record struct Station(ToolPose Pose, MotionType Motion, Phase 
 /// </summary>
 internal sealed class SwarfPasses
 {
-    /// <summary>Sampling step along the chain before thinning (millimetres).</summary>
-    private const double SampleStep = 0.05;
-
-    /// <summary>Distance before a face boundary at which the face's own last Ruling is sampled.</summary>
-    private const double BoundaryOffset = 1e-7;
-
     /// <summary>How far a chain end Ruling may lie from a Tube end face and still be a notch end (millimetres).</summary>
     private const double EndFaceTolerance = 0.01;
 
@@ -46,6 +40,7 @@ internal sealed class SwarfPasses
     private readonly OperationSettings _settings;
     private readonly SwarfContour _strategy;
     private readonly SwarfTabs? _tabs;
+    private readonly SwarfPlacement _placement;
     private readonly int _passCount;
     private readonly double _rampSlope;
     private readonly double _allowance;
@@ -60,6 +55,7 @@ internal sealed class SwarfPasses
         _settings = settings;
         _strategy = strategy;
         _tabs = tabs;
+        _placement = new SwarfPlacement(chain, settings.Tool.Radius, settings.Density);
         _passCount = Math.Max(1, (int)Math.Ceiling(LongestRuling(chain) / strategy.MaxDepthStep - 1e-9));
         _rampSlope = Math.Tan(settings.Linking.RampAngle);
         _allowance = strategy.FinishingPass ? strategy.WallAllowance : 0;
@@ -88,7 +84,7 @@ internal sealed class SwarfPasses
         }
         else
         {
-            var path = Parameters(chain).ToList();
+            var path = passes._placement.Parameters().ToList();
             if (sign < 0) path.Reverse();
             var endsAtStart = passes.Open(path);
             if (strategy.FinishingPass) passes.FinishOpen(path, endsAtStart);
@@ -97,7 +93,8 @@ internal sealed class SwarfPasses
     }
 
     /// <summary>The longest Ruling of the chain (millimetres).</summary>
-    public static double LongestRuling(CutChain chain) => Parameters(chain).Max(t => chain.RulingAt(t).Length);
+    public static double LongestRuling(CutChain chain) =>
+        new SwarfPlacement(chain, 0).Parameters().Max(t => chain.RulingAt(t).Length);
 
     /// <summary>Where a closed chain starts: at the Start Point, else in the middle of its longest Wall Face.</summary>
     public static double StartParameter(CutChain chain, SwarfContour strategy) =>
@@ -372,8 +369,8 @@ internal sealed class SwarfPasses
     /// </summary>
     private (Point Top, Point Bottom) OffsetRuling(double t, double offset)
     {
-        var ruling = _chain.RulingAt(t);
-        return (ruling.From - _chain.NormalAt(t, 0) * offset, ruling.To - _chain.NormalAt(t, 1) * offset);
+        var placed = _placement.Place(t, offset);
+        return (placed.Top, placed.Bottom);
     }
 
     private double EngagedLength(double t)
@@ -430,7 +427,7 @@ internal sealed class SwarfPasses
             return u - length * Math.Floor(u / length);
         }
 
-        var loop = Parameters(_chain).Append(start)
+        var loop = _placement.Parameters().Append(start)
             .Select(t => (Travel: t == start ? 0 : Travel(t), T: t))
             .Where(p => p.T == start || p.Travel > 0)
             .OrderBy(p => p.Travel)
@@ -438,23 +435,5 @@ internal sealed class SwarfPasses
             .ToList();
         loop.Add((length, start));
         return loop;
-    }
-
-    /// <summary>
-    /// Chain parameters from 0 to the end, densely and at both sides of every face boundary, so a Corner is
-    /// sampled at the last Ruling of the face before it and the first of the face after it. A closed chain stops
-    /// just before its end, which is its start again.
-    /// </summary>
-    private static IEnumerable<double> Parameters(CutChain chain)
-    {
-        var count = (int)Math.Ceiling(chain.Length / SampleStep);
-        var last = chain.IsClosed ? count - 1 : count;
-        var parameters = Enumerable.Range(0, last + 1).Select(k => chain.Length * k / count).ToList();
-        foreach (var face in chain.Faces)
-        {
-            parameters.Add(face.Start);
-            if (face.End - face.Start > 2 * BoundaryOffset) parameters.Add(face.End - BoundaryOffset);
-        }
-        return parameters.Order().Distinct();
     }
 }

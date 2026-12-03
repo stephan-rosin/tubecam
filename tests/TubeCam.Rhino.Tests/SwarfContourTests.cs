@@ -46,4 +46,31 @@ public class SwarfContourTests
             }
         });
     }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void A_detected_window_with_a_twisted_face_and_sharp_inner_Corners_is_machined_without_Gouges_in_Rhino(bool turned)
+    {
+        var body = CutBreps.TwistedWindow(3, turned);
+        var tube = TubeDetection.Detect(CutBreps.Tube(), Tol).Value;
+        var part = PartBuilder.Build(tube, [body], Tol).Value.Part;
+        var cut = CutDetection.Detect(tube, [body], Tol).Value.Single().WithPart(part);
+        var settings = new OperationSettings
+        {
+            Tool = Tool.Create(6, 20).Value,
+            SpindleSpeed = 18000,
+            FeedRate = 1200,
+            RobotPosition = new CorePoint(0, 1500, 600),
+        };
+
+        var toolpath = new SwarfContour { MaxDepthStep = 2 }.Plan(cut, settings);
+
+        Assert.That(toolpath.HasValue, Is.True, string.Join("; ", toolpath.Diagnostics.Select(d => d.Message)));
+        Assert.Multiple(() =>
+        {
+            Assert.That(toolpath.Value.Gouges, Is.Empty);
+            Assert.That(toolpath.Diagnostics.Count(d => d.Message.Contains("Inner Corner")), Is.EqualTo(4));
+            Assert.That(toolpath.Diagnostics.Where(d => !d.Message.Contains("Inner Corner")), Is.Empty);
+        });
+    }
 }

@@ -72,8 +72,10 @@ public class SwarfContourTabsTests
         // Roughing runs at y = 6.8 (Wall Allowance), the Finishing Pass at y = 7; both on the face y = 10.
         var roughing = cutting.Where(e => !IsFinishing(e) && Math.Abs(e.Plane.Origin.Y - 6.8) < 1e-6)
             .Select(e => e.Plane.Origin).Where(p => p.X > 210 && p.X < 238).ToList();
+        // The tool stops at x = 237 where it touches the face x = 240 too; the Tab's flank end beyond that lies in
+        // the inner Corner, where the tool stands at the Corner and plunges to full depth.
         var finishing = cutting.Where(e => IsFinishing(e) && Math.Abs(e.Plane.Origin.Y - 7) < 1e-6)
-            .Select(e => e.Plane.Origin).Where(p => p.X > 222).ToList();
+            .Select(e => e.Plane.Origin).Where(p => p.X > 222 && p.X < 237 - 1e-6).ToList();
         Assert.Multiple(() =>
         {
             Assert.That(roughing.Where(p => p.Z < TabZ(p.X, 230) - 1e-6), Is.Empty, "no Pass enters the Tab");
@@ -85,7 +87,7 @@ public class SwarfContourTabsTests
                 Assert.That(p.Z, Is.EqualTo(Math.Max(LongFaceBottom - 1, TabZ(p.X, 230))).Within(1e-6), $"{p}");
             // Thinning may cut the kinks by the Chord Tolerance, so the profile is checked between the planes.
             var ordered = finishing.OrderBy(p => p.X).ToList();
-            for (var x = ordered[0].X + 0.01; x <= 237; x += 0.1)
+            for (var x = ordered[0].X + 0.01; x <= ordered[^1].X; x += 0.1)
             {
                 var b = ordered.FindIndex(p => p.X >= x);
                 var (p0, p1) = (ordered[b - 1], ordered[b]);

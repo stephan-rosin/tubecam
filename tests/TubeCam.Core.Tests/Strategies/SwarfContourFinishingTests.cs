@@ -50,8 +50,8 @@ public class SwarfContourFinishingTests
     private static bool IsFinishing(ToolpathEntry e) => e.Motion == MotionType.Feed && e.FeedRate == FinishingFeed;
 
     /// <summary>
-    /// Sharp inner Corners of the box window are not trimmed yet (ticket 012): the last Ruling of a face is offset
-    /// from that face only, so tips near a Corner leave the offset of the other face.
+    /// At the sharp inner Corners of the box window the tool stands where it touches both faces, off the offset of
+    /// either face alone.
     /// </summary>
     private static bool NearBoxCorner(Point tip) =>
         new[] { 200.0, 240.0 }.Any(x => new[] { -10.0, 10.0 }.Any(y => new Vector(tip.X - x, tip.Y - y, 0).Length < 2 * Tool6.Radius));
@@ -80,8 +80,8 @@ public class SwarfContourFinishingTests
             Assert.That(finishing.Max(p => Math.Abs(p.X - 220)), Is.LessThanOrEqualTo(17 + 1e-6));
             var onLongFace = cutting.Where(IsFinishing).Select(e => e.Plane.Origin).Where(p => Math.Abs(p.Y - 7) < 1e-6).ToList();
             Assert.That(onLongFace.Select(p => p.Z), Is.All.EqualTo(LongFaceBottom - 1).Within(1e-6), "full depth plus 1 mm Overrun");
-            Assert.That(onLongFace.Min(p => p.X), Is.EqualTo(200).Within(0.06), "the whole face, up to its Corners");
-            Assert.That(onLongFace.Max(p => p.X), Is.EqualTo(240).Within(0.06), "thinning may cut the Corner by the chord tolerance");
+            Assert.That(onLongFace.Min(p => p.X), Is.EqualTo(203).Within(0.06), "the whole face, up to where the tool touches both faces");
+            Assert.That(onLongFace.Max(p => p.X), Is.EqualTo(237).Within(0.06), "thinning may cut the Corner by the chord tolerance");
         });
     }
 
@@ -176,22 +176,22 @@ public class SwarfContourFinishingTests
         var tips = cutting.Select(e => e.Plane.Origin).ToList();
         var awayFromCorners = tips.Where(p => !NearBoxCorner(p)).ToList();
 
-        // The Rulings are vertical: those of the faces x = 200, 240 (tips at x = 203, 237) end at the inner rim at the
-        // tip's y, the others at y = ±10. Rims are sampled polylines, so heights hold to about 1e-3.
+        // The Rulings are vertical: those of the faces x = 200, 240 (tips at x = 203, 237, |y| < 7) end at the inner
+        // rim at the tip's y, the others, and the Corners at |y| = 7, at y = ±10. Rims are sampled polylines, so
+        // heights hold to about 1e-3.
         static bool AtOverrunDepth(Point tip) =>
-            Math.Abs(tip.Z - (Height(InnerRadius, Math.Abs(tip.X - 220) > 16.9 && Math.Abs(tip.X - 220) < 17.1 ? tip.Y : 10) - 1)) < 1e-3;
+            Math.Abs(tip.Z - (Height(InnerRadius, Math.Abs(Math.Abs(tip.X - 220) - 17) < 0.1 && Math.Abs(tip.Y) < 7 - 1e-6 ? tip.Y : 10) - 1)) < 1e-3;
         var deepTravel = tips.Zip(tips.Skip(1))
             .Where(p => AtOverrunDepth(p.First) && AtOverrunDepth(p.Second))
             .Sum(p => p.First.DistanceTo(p.Second));
-        // One loop of the tip is about 2 × (40 + 20) mm plus the jumps at the four Corners; a Finishing Pass would
-        // add another loop at that depth.
+        // One loop of the tip is 2 × (34 + 14) mm; a Finishing Pass would add another loop at that depth.
         Assert.Multiple(() =>
         {
             Assert.That(cutting.Where(e => e.Motion == MotionType.Feed).Select(e => e.FeedRate), Is.All.EqualTo(Feed));
             Assert.That(awayFromCorners.Max(p => Math.Abs(p.Y)), Is.EqualTo(7).Within(1e-6));
             Assert.That(awayFromCorners.Count(p => Math.Abs(p.Y) > 6.8 + 1e-6 && Math.Abs(p.Y) < 7 - 1e-6), Is.Zero, "no Lead In");
             Assert.That(tips.Min(p => p.Z), Is.EqualTo(LongFaceBottom - 1).Within(1e-6));
-            Assert.That(deepTravel, Is.InRange(120, 180));
+            Assert.That(deepTravel, Is.InRange(90, 150));
         });
     }
 

@@ -93,41 +93,182 @@ public static class CutFixtures
         SideAt(0, -5, -Vector.YAxis),
     ], notch: true);
 
-    /// <summary>A slot of width 12 from x = 230 to 270 with round ends: two planes and two half cylinders.</summary>
-    public static WallFace[] Slot(int arcSamples = 128)
+    /// <summary>
+    /// A slot of width 2 × <paramref name="halfWidth"/> (12 by default) from x = 230 to 270 with round ends: two
+    /// planes and two half cylinders.
+    /// </summary>
+    public static WallFace[] Slot(int arcSamples = 128, double halfWidth = 6)
     {
         var sides = PlanarWindow(
         [
-            SideAt(0, 6, Vector.YAxis),
+            SideAt(0, halfWidth, Vector.YAxis),
             SideAt(270, 0, Vector.XAxis),
-            SideAt(0, -6, -Vector.YAxis),
+            SideAt(0, -halfWidth, -Vector.YAxis),
             SideAt(230, 0, -Vector.XAxis),
         ]);
         return
         [
             sides[0],
-            HalfCylinder(270, 6, Math.PI / 2, -Math.PI / 2, arcSamples),
+            HalfCylinder(270, halfWidth, Math.PI / 2, -Math.PI / 2, arcSamples),
             sides[2],
-            HalfCylinder(230, 6, -Math.PI / 2, -3 * Math.PI / 2, arcSamples),
+            HalfCylinder(230, halfWidth, -Math.PI / 2, -3 * Math.PI / 2, arcSamples),
         ];
+    }
+
+    /// <summary>
+    /// An L-shaped window: the box x 200..240, y −10..10 without the quarter x 220..240, y 0..10, whose Part corner
+    /// at (220, 0) projects into the opening (an outer Corner between the faces y = 0 and x = 220).
+    /// </summary>
+    public static Side[] LWindowSides() =>
+    [
+        SideAt(0, -10, -Vector.YAxis),
+        SideAt(240, 0, Vector.XAxis),
+        SideAt(0, 0, Vector.YAxis),
+        SideAt(220, 0, Vector.XAxis),
+        SideAt(0, 10, Vector.YAxis),
+        SideAt(200, 0, -Vector.XAxis),
+    ];
+
+    /// <summary>The Cut Body of the L-shaped window; its caps fan out from the corner (220, 0), which sees all of it.</summary>
+    public static TriangleMesh LWindowBody()
+    {
+        var sides = LWindowSides();
+        List<Point> LoopAt(double z)
+        {
+            var loop = sides.Select((side, i) => CornerAt(side, sides[(i + 1) % sides.Length], z)).ToList();
+            return loop.Skip(2).Concat(loop.Take(2)).ToList();
+        }
+        return MeshFixtures.Prism(LoopAt(10), LoopAt(30));
+    }
+
+    /// <summary>
+    /// A window x 200..240, y −10..10 whose four Corners are rounded with <paramref name="cornerRadius"/>: four
+    /// planar faces and four quarter cylinders between tangent Corners.
+    /// </summary>
+    public static WallFace[] RoundedWindow(double cornerRadius, int arcSamples = 64)
+    {
+        var r = cornerRadius;
+        WallFace Straight(Point a, Point b)
+        {
+            var samples = Enumerable.Range(0, 201).Select(i => Point.Interpolate(a, b, i / 200.0)).ToList();
+            return WallFace.Planar(
+                new Polyline(samples.Select(p => p with { Z = Height(OuterRadius, p.Y) })),
+                new Polyline(samples.Select(p => p with { Z = Height(InnerRadius, p.Y) })));
+        }
+
+        return
+        [
+            Straight(new Point(200 + r, -10, 0), new Point(240 - r, -10, 0)),
+            CylinderArc(240 - r, -10 + r, r, -Math.PI / 2, 0, arcSamples),
+            Straight(new Point(240, -10 + r, 0), new Point(240, 10 - r, 0)),
+            CylinderArc(240 - r, 10 - r, r, 0, Math.PI / 2, arcSamples),
+            Straight(new Point(240 - r, 10, 0), new Point(200 + r, 10, 0)),
+            CylinderArc(200 + r, 10 - r, r, Math.PI / 2, Math.PI, arcSamples),
+            Straight(new Point(200, 10 - r, 0), new Point(200, -10 + r, 0)),
+            CylinderArc(200 + r, -10 + r, r, Math.PI, 1.5 * Math.PI, arcSamples),
+        ];
+    }
+
+    /// <summary>The Cut Body of <see cref="RoundedWindow"/>.</summary>
+    public static TriangleMesh RoundedWindowBody(double cornerRadius, int arcSamples = 64)
+    {
+        var r = cornerRadius;
+        var loop = new List<(double X, double Y)>();
+        foreach (var (cx, cy, from) in new[] { (240 - r, -10 + r, -Math.PI / 2), (240 - r, 10 - r, 0.0), (200 + r, 10 - r, Math.PI / 2), (200 + r, -10 + r, Math.PI) })
+            for (var i = 0; i <= arcSamples; i++)
+            {
+                var phi = from + Math.PI / 2 * i / arcSamples;
+                loop.Add((cx + r * Math.Cos(phi), cy + r * Math.Sin(phi)));
+            }
+        return MeshFixtures.Prism(
+            loop.Select(p => new Point(p.X, p.Y, 10)).ToList(),
+            loop.Select(p => new Point(p.X, p.Y, 30)).ToList());
+    }
+
+    /// <summary>A vertical cylinder piece around (cx, cy) from angle <paramref name="from"/> to <paramref name="to"/>, one open ruled Wall Face.</summary>
+    public static WallFace CylinderArc(double cx, double cy, double radius, double from, double to, int samples = 64)
+    {
+        Point At(double rimRadius, double phi)
+        {
+            var y = cy + radius * Math.Sin(phi);
+            return new Point(cx + radius * Math.Cos(phi), y, Height(rimRadius, y));
+        }
+
+        var phis = Enumerable.Range(0, samples + 1).Select(i => from + (to - from) * i / samples).ToList();
+        return WallFace.Ruled(
+            new Polyline(phis.Select(p => At(OuterRadius, p))),
+            new Polyline(phis.Select(p => At(InnerRadius, p))));
+    }
+
+    /// <summary>
+    /// A window x 200..240, y −10..~10 whose side near y = 10 is a twisted ruled face: its Ruling at x = 200 + 40u
+    /// runs from (y = 10 − w(u), z = 10) to (y = 10 + w(u), z = 30) with w(u) = <paramref name="twist"/> (1 − 2u), so
+    /// it leans towards −y at x = 200, stands upright at x = 220 and leans towards +y at x = 240. Faces: 0 x = 200,
+    /// 1 the twisted face, 2 x = 240, 3 y = −10.
+    /// </summary>
+    public static WallFace[] TwistedWindow(double twist, int samples = 400)
+    {
+        var bottom = Side(-10, -Vector.YAxis);
+        var startEdge = TwistedEdge(twist, 0);
+        var endEdge = TwistedEdge(twist, 1);
+        var twisted = Enumerable.Range(0, samples + 1).Select(i => TwistedRuling(twist, (double)i / samples)).ToList();
+        return
+        [
+            PlanarFace(SideAt(200, 0, -Vector.XAxis), bottom, startEdge),
+            WallFace.Ruled(
+                new Polyline(twisted.Select(r => OntoCylinder(r.From, r.Direction, OuterRadius))),
+                new Polyline(twisted.Select(r => OntoCylinder(r.From, r.Direction, InnerRadius)))),
+            PlanarFace(SideAt(240, 0, Vector.XAxis), endEdge, bottom),
+            PlanarFace(bottom, SideAt(240, 0, Vector.XAxis), SideAt(200, 0, -Vector.XAxis)),
+        ];
+
+        static Side Side(double y, Vector normal) => SideAt(0, y, normal);
+    }
+
+    /// <summary>The Cut Body of <see cref="TwistedWindow"/>, between z = 10 and z = 30.</summary>
+    public static TriangleMesh TwistedWindowBody(double twist, int samples = 400)
+    {
+        var rulings = Enumerable.Range(0, samples + 1).Select(i => TwistedRuling(twist, (double)i / samples)).ToList();
+        var bottom = new List<Point> { new(200, -10, 10) };
+        bottom.AddRange(rulings.Select(r => r.From));
+        bottom.Add(new Point(240, -10, 10));
+        var top = new List<Point> { new(200, -10, 30) };
+        top.AddRange(rulings.Select(r => r.To));
+        top.Add(new Point(240, -10, 30));
+        return MeshFixtures.Prism(bottom, top);
+    }
+
+    /// <summary>The Ruling line of the twisted face at u in [0, 1], from z = 10 to z = 30.</summary>
+    public static Line TwistedRuling(double twist, double u)
+    {
+        var lean = twist * (1 - 2 * u);
+        return new Line(new Point(200 + 40 * u, 10 - lean, 10), new Point(200 + 40 * u, 10 + lean, 30));
+    }
+
+    /// <summary>A plane through the twisted face's end Ruling, so a planar neighbour's lateral edge is that Ruling.</summary>
+    private static Side TwistedEdge(double twist, double u)
+    {
+        var ruling = TwistedRuling(twist, u);
+        var normal = ruling.Direction.Cross(Vector.XAxis);
+        return new Side(ruling.From, normal.Y > 0 ? normal.Unitize() : -normal.Unitize());
     }
 
     /// <summary>The Cut Body of <see cref="BoxWindow"/>, from inside the bore to above the Tube.</summary>
     public static TriangleMesh BoxWindowBody() => MeshFixtures.Box(200, 240, -10, 10, 10, 30);
 
     /// <summary>The Cut Body of <see cref="Slot"/>: a stadium prism, its arcs sampled on the exact circles.</summary>
-    public static TriangleMesh SlotBody(int arcSamples = 128)
+    public static TriangleMesh SlotBody(int arcSamples = 128, double halfWidth = 6)
     {
         var loop = new List<(double X, double Y)>();
         for (var i = 0; i <= arcSamples; i++)
         {
             var phi = Math.PI / 2 - Math.PI * i / arcSamples;
-            loop.Add((270 + 6 * Math.Cos(phi), 6 * Math.Sin(phi)));
+            loop.Add((270 + halfWidth * Math.Cos(phi), halfWidth * Math.Sin(phi)));
         }
         for (var i = 0; i <= arcSamples; i++)
         {
             var phi = -Math.PI / 2 - Math.PI * i / arcSamples;
-            loop.Add((230 + 6 * Math.Cos(phi), 6 * Math.Sin(phi)));
+            loop.Add((230 + halfWidth * Math.Cos(phi), halfWidth * Math.Sin(phi)));
         }
         return MeshFixtures.Prism(
             loop.Select(p => new Point(p.X, p.Y, 10)).ToList(),
