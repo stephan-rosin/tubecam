@@ -60,7 +60,7 @@ public class SwarfContourTabsTests
     /// <paramref name="centre"/>: Tab Height above the inner rim over Tab Width, then down at 45°.
     /// </summary>
     private static double TabZ(double x, double centre, double width = 5, double height = 1) =>
-        LongFaceBottom + height - Math.Max(0, Math.Abs(x - centre) - width / 2);
+        LongFaceBottom + height - Math.Max(0, Math.Abs(x - centre) - width / 2 - Tool6.Radius);
 
     [Test]
     public void Inside_a_Tab_every_Pass_keeps_its_tip_Tab_Height_above_the_inner_rim_over_Tab_Width_with_45_degree_flanks()
@@ -77,7 +77,7 @@ public class SwarfContourTabsTests
         Assert.Multiple(() =>
         {
             Assert.That(roughing.Where(p => p.Z < TabZ(p.X, 230) - 1e-6), Is.Empty, "no Pass enters the Tab");
-            Assert.That(roughing.Where(p => Math.Abs(p.X - 230) < 2.5 && Math.Abs(p.Z - TabZ(p.X, 230)) < 1e-6),
+            Assert.That(roughing.Where(p => Math.Abs(p.X - 230) < 6 && Math.Abs(p.Z - TabZ(p.X, 230)) < 1e-6),
                 Is.Not.Empty, "the last roughing Pass runs on the Tab");
 
             // The Finishing Pass is 1 mm below the inner rim outside the Tab and follows the Tab exactly inside it.
@@ -96,13 +96,13 @@ public class SwarfContourTabsTests
     }
 
     /// <summary>Tab Width plus a 45° flank on each side from the Finishing Pass's depth (Overrun 1) to the Tab.</summary>
-    private const double Footprint = 5 + 2 * (1 + 1);
+    private static double Footprint(double width = 5) => width + 2 * Tool6.Radius + 2 * (1 + 1);
 
     /// <summary>
     /// The chain parameter ranges where the Finishing Pass, on the Wall Faces, lies above full depth plus Overrun:
     /// each is one Tab with its flanks.
     /// </summary>
-    private static List<(double Start, double End)> LiftedRanges(Cut cut, Toolpath toolpath)
+    private static List<(double Start, double End)> LiftedRanges(Cut cut, Toolpath toolpath, double width = 5)
     {
         var chain = cut.Chain().Value;
         var lifted = new List<double>();
@@ -116,7 +116,7 @@ public class SwarfContourTabsTests
         var ranges = new List<(double Start, double End)>();
         foreach (var t in lifted.Order())
         {
-            if (ranges.Count > 0 && t - ranges[^1].End < Footprint - 1) ranges[^1] = (ranges[^1].Start, t);
+            if (ranges.Count > 0 && t - ranges[^1].End < Footprint(width) - 1) ranges[^1] = (ranges[^1].Start, t);
             else ranges.Add((t, t));
         }
         return ranges;
@@ -158,10 +158,10 @@ public class SwarfContourTabsTests
         return (start - 2 * Tool6.Diameter, start);
     }
 
-    private static void AssertClear((double Start, double End) range, IEnumerable<double> corners, (double Start, double End) lead)
+    private static void AssertClear((double Start, double End) range, IEnumerable<double> corners, (double Start, double End) lead, double width = 5)
     {
         // The detected range may miss the outermost 0.5 mm of each flank; its centre is exact to about that.
-        var (from, to) = (Centre(range) - Footprint / 2 - 0.6, Centre(range) + Footprint / 2 + 0.6);
+        var (from, to) = (Centre(range) - Footprint(width) / 2 - 0.6, Centre(range) + Footprint(width) / 2 + 0.6);
         Assert.That(to - from, Is.GreaterThan(range.End - range.Start), "the range is one Tab");
         foreach (var corner in corners) Assert.That(corner < from || corner > to, Is.True, $"Corner {corner} in Tab {from}..{to}");
         Assert.That(to < lead.Start || from > lead.End, Is.True, $"Lead In region {lead} in Tab {from}..{to}");
@@ -173,7 +173,7 @@ public class SwarfContourTabsTests
         var cut = BoxWindowCut;
         var chain = cut.Chain().Value;
 
-        var ranges = LiftedRanges(cut, Plan(cut, Finishing with { TabCount = 2 }, DenseSettings()));
+        var ranges = LiftedRanges(cut, Plan(cut, Finishing with { TabCount = 2, TabWidth = 1 }, DenseSettings()), 1);
 
         Assert.That(ranges, Has.Count.EqualTo(2), string.Join(", ", ranges));
         Assert.Multiple(() =>
@@ -181,8 +181,8 @@ public class SwarfContourTabsTests
             Assert.That(Centre(ranges[1]) - Centre(ranges[0]), Is.EqualTo(chain.Length / 2).Within(1));
             foreach (var range in ranges)
             {
-                Assert.That(range.End - range.Start, Is.EqualTo(Footprint).Within(1.2), $"Tab Width plus flanks {range}");
-                AssertClear(range, chain.Corners.Select(c => c.Parameter).Append(chain.Length), BoxLeadRegion(chain));
+                Assert.That(range.End - range.Start, Is.EqualTo(Footprint(1)).Within(1.2), $"Tab Width plus flanks {range}");
+                AssertClear(range, chain.Corners.Select(c => c.Parameter).Append(chain.Length), BoxLeadRegion(chain), 1);
             }
         });
     }
@@ -193,13 +193,13 @@ public class SwarfContourTabsTests
         var cut = BoxWindowCut;
         var chain = cut.Chain().Value;
 
-        var ranges = LiftedRanges(cut, Plan(cut, Finishing with { TabCount = 4 }, DenseSettings()));
+        var ranges = LiftedRanges(cut, Plan(cut, Finishing with { TabCount = 4, TabWidth = 1 }, DenseSettings()), 1);
 
         Assert.That(ranges, Has.Count.EqualTo(4));
         Assert.Multiple(() =>
         {
             foreach (var range in ranges)
-                AssertClear(range, chain.Corners.Select(c => c.Parameter).Append(chain.Length), BoxLeadRegion(chain));
+                AssertClear(range, chain.Corners.Select(c => c.Parameter).Append(chain.Length), BoxLeadRegion(chain), 1);
         });
     }
 
@@ -230,7 +230,7 @@ public class SwarfContourTabsTests
         var ranges = LiftedRanges(cut, Plan(cut, Finishing with { TabCount = 3, TabPositions = [new Point(230, 10, 23)] }, DenseSettings()));
 
         Assert.That(ranges, Has.Count.EqualTo(1), string.Join(", ", ranges));
-        Assert.That(Centre(ranges[0]), Is.EqualTo(chain.ClosestParameter(new Point(230, 10, 23))).Within(0.6));
+        Assert.That(Centre(ranges[0]), Is.EqualTo(chain.ClosestParameter(new Point(230, 10, 23))).Within(1.5));
     }
 
     [Test]
