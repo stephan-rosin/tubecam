@@ -45,6 +45,7 @@ internal sealed class SwarfPasses
     private readonly CutChain _chain;
     private readonly OperationSettings _settings;
     private readonly SwarfContour _strategy;
+    private readonly SwarfTabs? _tabs;
     private readonly int _passCount;
     private readonly double _rampSlope;
     private readonly double _allowance;
@@ -52,12 +53,13 @@ internal sealed class SwarfPasses
     private double _fraction;
     private bool _ramped;
 
-    private SwarfPasses(Cut cut, CutChain chain, OperationSettings settings, SwarfContour strategy)
+    private SwarfPasses(Cut cut, CutChain chain, OperationSettings settings, SwarfContour strategy, SwarfTabs? tabs)
     {
         _cut = cut;
         _chain = chain;
         _settings = settings;
         _strategy = strategy;
+        _tabs = tabs;
         _passCount = Math.Max(1, (int)Math.Ceiling(LongestRuling(chain) / strategy.MaxDepthStep - 1e-9));
         _rampSlope = Math.Tan(settings.Linking.RampAngle);
         _allowance = strategy.FinishingPass ? strategy.WallAllowance : 0;
@@ -71,13 +73,15 @@ internal sealed class SwarfPasses
     private double RoughingOffset => Radius + _allowance;
 
     /// <summary>The stations of all Passes; the first is the Approach target at depth 0.</summary>
-    public static IReadOnlyList<Station> Build(Cut cut, CutChain chain, OperationSettings settings, SwarfContour strategy)
+    /// <param name="tabs">Tabs every Pass lifts its tip over; null for none.</param>
+    public static IReadOnlyList<Station> Build(
+        Cut cut, CutChain chain, OperationSettings settings, SwarfContour strategy, SwarfTabs? tabs = null)
     {
-        var passes = new SwarfPasses(cut, chain, settings, strategy);
+        var passes = new SwarfPasses(cut, chain, settings, strategy, tabs);
         var sign = strategy.MillingDirection == MillingDirection.Climb ? -1 : 1;
         if (chain.IsClosed)
         {
-            var start = strategy.StartPoint is { } p ? chain.ClosestParameter(p) : MiddleOfLongestFace(chain);
+            var start = StartParameter(chain, strategy);
             var loop = passes.Loop(sign, start);
             var reached = passes.Closed(loop);
             if (strategy.FinishingPass) passes.FinishClosed(loop, reached, sign);
@@ -94,6 +98,10 @@ internal sealed class SwarfPasses
 
     /// <summary>The longest Ruling of the chain (millimetres).</summary>
     public static double LongestRuling(CutChain chain) => Parameters(chain).Max(t => chain.RulingAt(t).Length);
+
+    /// <summary>Where a closed chain starts: at the Start Point, else in the middle of its longest Wall Face.</summary>
+    public static double StartParameter(CutChain chain, SwarfContour strategy) =>
+        strategy.StartPoint is { } p ? chain.ClosestParameter(p) : MiddleOfLongestFace(chain);
 
     private static double MiddleOfLongestFace(CutChain chain)
     {
@@ -320,13 +328,17 @@ internal sealed class SwarfPasses
         return PoseAt(t, offset, top.DistanceTo(bottom) + OverrunAt(t));
     }
 
-    /// <summary>The tool on the Ruling at <paramref name="t"/> offset by <paramref name="offset"/>, tip <paramref name="depth"/> along it.</summary>
+    /// <summary>
+    /// The tool on the Ruling at <paramref name="t"/> offset by <paramref name="offset"/>, tip <paramref name="depth"/>
+    /// along it, or less inside a Tab.
+    /// </summary>
     private ToolPose PoseAt(double t, double offset, double depth)
     {
         var (top, bottom) = OffsetRuling(t, offset);
         var axis = (bottom - top).Unitize();
         if (_chain.LowerFaceAt(t) is { } lower)
             depth = Math.Min(depth, TipDisc.DeepestAbove(lower, top, axis, Radius, top.DistanceTo(bottom)));
+        if (_tabs is not null) depth = Math.Min(depth, _tabs.MaxDepth(t, top.DistanceTo(bottom)));
         return new ToolPose(top + axis * depth, axis);
     }
 

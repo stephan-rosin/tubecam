@@ -40,6 +40,15 @@ public abstract class OperationComponent : TubeCamComponent, IGH_VariableParamet
         return da.GetData(index, ref value) ? value : fallback;
     }
 
+    /// <summary>The values of the list input <paramref name="name"/>; empty when it is absent or empty.</summary>
+    protected List<T> OptionalList<T>(IGH_DataAccess da, string name)
+    {
+        var values = new List<T>();
+        var index = Params.IndexOfInputParam(name);
+        if (index >= 0) da.GetDataList(index, values);
+        return values;
+    }
+
     public bool CanInsertParameter(GH_ParameterSide side, int index) =>
         side == GH_ParameterSide.Input
         && index == Params.Input.Count

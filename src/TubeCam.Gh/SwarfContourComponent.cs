@@ -28,6 +28,10 @@ public sealed class SwarfContourComponent : OperationComponent
     private const string Overrun = "Overrun";
     private const string FinishingFeedRate = "Finishing Feed Rate";
     private const string LeadLength = "Lead Length";
+    private const string TabCount = "Tab Count";
+    private const string TabPositions = "Tab Positions";
+    private const string TabWidth = "Tab Width";
+    private const string TabHeight = "Tab Height";
     private const string WallFaceIndices = "Wall Face Indices";
 
     private static readonly OptionalInput[] Optionals =
@@ -75,6 +79,14 @@ public sealed class SwarfContourComponent : OperationComponent
             "Feed rate of the Finishing Pass with its Lead In/Out and overlap in mm/min; default Feed Rate"),
         OptionalInput.Number(LeadLength, "LL",
             "Tip travel over which the Finishing Pass blends onto and off the Wall Faces in mm; default tool diameter"),
+        new OptionalInput(TabCount, "TC",
+            "How many Tabs hold the Slug, spaced evenly along the outer boundary clear of Corners and the Lead In; default 0",
+            () => new Param_Integer()),
+        new OptionalInput(TabPositions, "TB",
+            "Tabs at the closest points of the outer boundary; override Tab Count",
+            () => new Param_Point(), GH_ParamAccess.list),
+        OptionalInput.Number(TabWidth, "TW", "Length of tip path over which a Tab keeps its full height in mm; default 5"),
+        OptionalInput.Number(TabHeight, "TH", "Material a Tab leaves above the inner boundary in mm; default 1"),
         new OptionalInput(WallFaceIndices, "WF",
             "Indices of the Wall Faces to machine, side-by-side neighbours in any order; required when the Cut has " +
             "stacked Wall Faces; default all Wall Faces",
@@ -175,19 +187,15 @@ public sealed class SwarfContourComponent : OperationComponent
             WallAllowance = Optional(da, WallAllowance, strategy.WallAllowance),
             Overrun = Optional(da, Overrun, strategy.Overrun),
             FinishingFeedRate = OptionalOrNull(da, FinishingFeedRate),
+            TabCount = Optional(da, TabCount, strategy.TabCount),
+            TabPositions = OptionalList<Point3d>(da, TabPositions).Where(p => p.IsValid).Select(p => RhinoConvert.ToCore(p)).ToList(),
+            TabWidth = Optional(da, TabWidth, strategy.TabWidth),
+            TabHeight = Optional(da, TabHeight, strategy.TabHeight),
             WallFaceIndices = OptionalList<int>(da, WallFaceIndices),
         };
         if (!TryGetValue(strategy.Plan(cut.Value, settings), out var toolpath)) return;
         da.SetData(0, new ToolpathGoo(toolpath));
         da.SetDataList(1, toolpath.Gouges.Select(g => new GougeGoo(g)));
-    }
-
-    /// <summary>Null when the input is absent or empty, so the strategy falls back to all Wall Faces.</summary>
-    private List<T>? OptionalList<T>(IGH_DataAccess da, string name)
-    {
-        var index = Params.IndexOfInputParam(name);
-        var values = new List<T>();
-        return index >= 0 && da.GetDataList(index, values) && values.Count > 0 ? values : null;
     }
 
     /// <summary>Null when the input is absent or empty, so the default can depend on other inputs.</summary>

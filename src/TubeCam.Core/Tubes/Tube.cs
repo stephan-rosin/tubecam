@@ -92,6 +92,24 @@ public sealed class Tube
     /// <summary>The outer contour moved by <paramref name="distance"/> along the Wall Normal, positive outward.</summary>
     public TubeContour OffsetOuter(double distance) => Outer.Offset(distance);
 
+    /// <summary>
+    /// Whether <paramref name="other"/> is this Tube or one with the same frame, length and contours, as two Tube
+    /// components on the same Brep give.
+    /// </summary>
+    public bool IsSameAs(Tube other)
+    {
+        if (ReferenceEquals(this, other)) return true;
+        const double tolerance = 1e-9;
+        bool Near(Point p, Point q) => p.DistanceTo(q) <= tolerance;
+        bool NearV(Vector u, Vector v) => (u - v).Length <= tolerance;
+        return Near(Frame.Origin, other.Frame.Origin)
+            && NearV(Frame.XAxis, other.Frame.XAxis)
+            && NearV(Frame.YAxis, other.Frame.YAxis)
+            && Math.Abs(Length - other.Length) <= tolerance
+            && Outer.Sample(16).Zip(other.Outer.Sample(16)).All(p => Near(p.First, p.Second))
+            && Inner.Sample(16).Zip(other.Inner.Sample(16)).All(p => Near(p.First, p.Second));
+    }
+
     private static TubeContour Normalise(TubeContour contour, double tolerance) =>
         contour is EllipseContour e ? TubeContour.FromEllipse(e.Ellipse, tolerance) : contour;
 

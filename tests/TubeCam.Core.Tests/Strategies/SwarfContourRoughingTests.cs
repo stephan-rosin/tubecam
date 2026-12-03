@@ -90,7 +90,7 @@ public class SwarfContourRoughingTests
     }
 
     /// <summary>Where a tip lies on the radius-offset Rulings: chain parameter, fraction of the depth and distance.</summary>
-    private static (double T, double Fraction, double Distance) OnOffsetRuling(CutChain chain, Point tip, double radius)
+    internal static (double T, double Fraction, double Distance) OnOffsetRuling(CutChain chain, Point tip, double radius)
     {
         var best = (T: 0.0, Fraction: 0.0, Distance: double.PositiveInfinity);
         void Try(double t)
@@ -112,7 +112,7 @@ public class SwarfContourRoughingTests
     private static bool NearBoxCorner(Point tip) =>
         new[] { 200.0, 240.0 }.Any(x => new[] { -10.0, 10.0 }.Any(y => new Vector(tip.X - x, tip.Y - y, 0).Length < 2 * Tool6.Radius));
 
-    private static Line OffsetRuling(CutChain chain, double t, double radius)
+    internal static Line OffsetRuling(CutChain chain, double t, double radius)
     {
         var ruling = chain.RulingAt(t);
         return new Line(ruling.From - chain.NormalAt(t, 0) * radius, ruling.To - chain.NormalAt(t, 1) * radius);
