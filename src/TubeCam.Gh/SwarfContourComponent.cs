@@ -1,0 +1,93 @@
+using Grasshopper.Kernel;
+using Rhino.Geometry;
+using TubeCam.Core.Strategies;
+using TubeCam.Core.Toolpaths;
+using TubeCam.Rhino;
+
+namespace TubeCam.Gh;
+
+/// <summary>Machines the Wall Faces of a Cut with the tool flank along each Ruling.</summary>
+public sealed class SwarfContourComponent : OperationComponent
+{
+    private const string RollOffset = "Roll Offset";
+    private const string ChordTolerance = "Chord Tolerance";
+    private const string MaxAngleStep = "Max Angle Step";
+    private const string MinPointSpacing = "Min Point Spacing";
+
+    private static readonly OptionalInput[] Optionals =
+    [
+        OptionalInput.Number(RollOffset, "RO",
+            "Angle in degrees added to the Roll of every Toolpath Plane, right-handed about the tool axis; default 0"),
+        OptionalInput.Number(ChordTolerance, "CT",
+            "Largest deviation of the tip path between Toolpath Planes in mm; default 0.05"),
+        OptionalInput.Number(MaxAngleStep, "AS",
+            "Largest tool-axis change between neighbouring Toolpath Planes in degrees; default 2"),
+        OptionalInput.Number(MinPointSpacing, "PS",
+            "Smallest distance between Toolpath Planes in mm unless the axis step forces one; default 1.0, at least 0.5"),
+    ];
+
+    public SwarfContourComponent()
+        : base("Swarf Contour", "Swarf",
+            "Cuts a slot of tool width along the Wall Faces of a Cut with the tool flank along each Ruling. " +
+            "Zoom in and use \"+\" for optional inputs.",
+            "Operations")
+    {
+    }
+
+    public override Guid ComponentGuid => new("4afce85b-6f05-4910-8382-701a29da5e83");
+
+    public override GH_Exposure Exposure => GH_Exposure.primary;
+
+    protected override System.Drawing.Bitmap? Icon => null;
+
+    protected override IReadOnlyList<OptionalInput> OptionalInputs => Optionals;
+
+    protected override void RegisterInputParams(GH_InputParamManager pManager)
+    {
+        pManager.AddParameter(new CutParameter(), "Cut", "C", "The Cut whose Wall Faces are machined", GH_ParamAccess.item);
+        pManager.AddParameter(new ToolParameter(), "Tool", "T", "The flat end mill", GH_ParamAccess.item);
+        pManager.AddNumberParameter("Max Depth Step", "DS", "Largest Depth Step along the Ruling in mm", GH_ParamAccess.item);
+        pManager.AddNumberParameter("Spindle Speed", "S", "Spindle Speed in rpm", GH_ParamAccess.item);
+        pManager.AddNumberParameter("Feed Rate", "F", "Feed Rate in mm/min", GH_ParamAccess.item);
+        pManager.AddPointParameter("Robot Position", "RP",
+            "Where the robot stands; the X axis of every Toolpath Plane faces it", GH_ParamAccess.item);
+    }
+
+    protected override void RegisterOutputParams(GH_OutputParamManager pManager)
+    {
+        pManager.AddParameter(new ToolpathParameter(), "Toolpath", "TP", "The Toolpath of this Operation", GH_ParamAccess.item);
+    }
+
+    protected override void Solve(IGH_DataAccess da)
+    {
+        CutGoo? cut = null;
+        ToolGoo? tool = null;
+        var maxDepthStep = 0.0;
+        var spindleSpeed = 0.0;
+        var feedRate = 0.0;
+        var robot = Point3d.Unset;
+        if (!da.GetData(0, ref cut) || cut?.Value is null) return;
+        if (!da.GetData(1, ref tool) || tool?.Value is null) return;
+        if (!da.GetData(2, ref maxDepthStep) || !da.GetData(3, ref spindleSpeed) || !da.GetData(4, ref feedRate)) return;
+        if (!da.GetData(5, ref robot)) return;
+
+        var defaults = PointDensity.Default;
+        var density = PointDensity.Create(
+            Optional(da, ChordTolerance, defaults.ChordTolerance),
+            Optional(da, MaxAngleStep, defaults.MaxAngleStep * 180 / Math.PI) * Math.PI / 180,
+            Optional(da, MinPointSpacing, defaults.MinPointSpacing));
+        if (!TryGetValue(density, out var pointDensity)) return;
+
+        var settings = new OperationSettings
+        {
+            Tool = tool.Value,
+            SpindleSpeed = spindleSpeed,
+            FeedRate = feedRate,
+            RobotPosition = RhinoConvert.ToCore(robot),
+            RollOffset = Optional(da, RollOffset, 0.0) * Math.PI / 180,
+            Density = pointDensity,
+        };
+        var strategy = new SwarfContour { MaxDepthStep = maxDepthStep };
+        if (TryGetValue(strategy.Plan(cut.Value, settings), out var toolpath)) da.SetData(0, new ToolpathGoo(toolpath));
+    }
+}

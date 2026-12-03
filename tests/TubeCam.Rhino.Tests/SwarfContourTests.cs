@@ -1,0 +1,47 @@
+using Rhino.Testing.Fixtures;
+using TubeCam.Core.Strategies;
+using TubeCam.Core.Toolpaths;
+using static TubeCam.Rhino.Tests.TubeBreps;
+using CoreLine = TubeCam.Core.Geometry.Line;
+using CorePoint = TubeCam.Core.Geometry.Point;
+
+namespace TubeCam.Rhino.Tests;
+
+[RhinoTestFixture]
+public class SwarfContourTests
+{
+    [Test]
+    public void A_detected_slot_gives_Toolpath_Planes_that_keep_the_tool_radius_from_its_Wall_Faces_in_Rhino()
+    {
+        var tube = TubeDetection.Detect(CutBreps.Tube(), Tol).Value;
+        var cut = CutDetection.Detect(tube, [CutBreps.Slot()], Tol).Value.Single();
+        var settings = new OperationSettings
+        {
+            Tool = Tool.Create(6, 20).Value,
+            SpindleSpeed = 18000,
+            FeedRate = 1200,
+            RobotPosition = new CorePoint(0, 1500, 600),
+        };
+
+        var toolpath = new SwarfContour { MaxDepthStep = 2 }.Plan(cut, settings);
+        Assert.That(toolpath.HasValue, Is.True, string.Join("; ", toolpath.Diagnostics.Select(d => d.Message)));
+
+        // Round-trip through Rhino planes as the components output them.
+        var planes = toolpath.Value.Entries
+            .Select(e => RhinoConvert.ToCore(RhinoConvert.ToRhino(e.Plane)))
+            .ToList();
+        // The slot is a stadium of half width 6 around z 130..170 on the +Y side; rulings run along −Y.
+        var middle = new CoreLine(new CorePoint(0, 0, 130), new CorePoint(0, 0, 170));
+        Assert.Multiple(() =>
+        {
+            Assert.That(planes, Has.Count.GreaterThan(10));
+            foreach (var (plane, i) in planes.Select((p, i) => (p, i)))
+            {
+                var flat = new CorePoint(plane.Origin.X, 0, plane.Origin.Z);
+                Assert.That(middle.DistanceTo(flat), Is.EqualTo(3).Within(0.01), $"plane {i}");
+                Assert.That(plane.ZAxis.Y, Is.EqualTo(-1).Within(1e-4), $"plane {i}");
+                Assert.That(plane.XAxis.Dot(plane.ZAxis), Is.EqualTo(0).Within(1e-9), $"plane {i}");
+            }
+        });
+    }
+}
