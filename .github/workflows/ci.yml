@@ -1,0 +1,27 @@
+name: CI
+
+on:
+  push:
+    branches: ['**']
+  workflow_dispatch:
+
+jobs:
+  build-and-test-core:
+    # Windows because the .gha and the Rhino.Testing project target net8.0-windows; Rhino itself is
+    # not installed, so only the RhinoCommon-free core tests run.
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Check formatting
+        run: dotnet format TubeCam.sln --verify-no-changes
+
+      - name: Build solution
+        run: dotnet build TubeCam.sln -c Release
+
+      - name: Test core
+        run: dotnet test tests/TubeCam.Core.Tests/TubeCam.Core.Tests.csproj -c Release --no-build --logger "console;verbosity=normal"

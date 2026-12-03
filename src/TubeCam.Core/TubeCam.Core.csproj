@@ -1,0 +1,19 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <RootNamespace>TubeCam.Core</RootNamespace>
+  </PropertyGroup>
+
+  <!-- The core must run in CI without Rhino, so any Rhino assembly reaching the compiler,
+       directly or transitively, fails the build. -->
+  <Target Name="ForbidRhinoReferences" AfterTargets="ResolveAssemblyReferences">
+    <ItemGroup>
+      <_ForbiddenRhinoReference Include="@(ReferencePath)"
+        Condition="'%(Filename)' == 'RhinoCommon' or '%(Filename)' == 'Grasshopper' or '%(Filename)' == 'GH_IO' or '%(Filename)' == 'Eto' or '%(Filename)' == 'Rhino.UI'" />
+    </ItemGroup>
+    <Error Condition="'@(_ForbiddenRhinoReference)' != ''"
+      Text="TubeCam.Core must not reference Rhino assemblies, found: @(_ForbiddenRhinoReference->'%(Filename)')" />
+  </Target>
+
+</Project>

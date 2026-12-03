@@ -1,0 +1,57 @@
+﻿
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.0.31903.59
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "src", "src", "{66B7F8CC-28A7-428D-A7D9-F0013CC71E55}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "TubeCam.Core", "src\TubeCam.Core\TubeCam.Core.csproj", "{B8890996-D5EC-488A-A2DD-64A17265DEB4}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "TubeCam.Rhino", "src\TubeCam.Rhino\TubeCam.Rhino.csproj", "{710C8A19-367E-4F56-8576-54E965856CB3}"
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "tests", "tests", "{A2F9DE87-D898-4200-8D8F-5C21B153E5A5}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "TubeCam.Core.Tests", "tests\TubeCam.Core.Tests\TubeCam.Core.Tests.csproj", "{45CA07A9-47A8-488F-AD6B-A43F93D764B6}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "TubeCam.Gh", "src\TubeCam.Gh\TubeCam.Gh.csproj", "{A64A1504-CE0D-48DE-95FE-86A44AE61AFC}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "TubeCam.Rhino.Tests", "tests\TubeCam.Rhino.Tests\TubeCam.Rhino.Tests.csproj", "{9A8E1731-B499-4F01-8862-B8E7FAB7534C}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{B8890996-D5EC-488A-A2DD-64A17265DEB4}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{B8890996-D5EC-488A-A2DD-64A17265DEB4}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{B8890996-D5EC-488A-A2DD-64A17265DEB4}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{B8890996-D5EC-488A-A2DD-64A17265DEB4}.Release|Any CPU.Build.0 = Release|Any CPU
+		{710C8A19-367E-4F56-8576-54E965856CB3}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{710C8A19-367E-4F56-8576-54E965856CB3}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{710C8A19-367E-4F56-8576-54E965856CB3}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{710C8A19-367E-4F56-8576-54E965856CB3}.Release|Any CPU.Build.0 = Release|Any CPU
+		{45CA07A9-47A8-488F-AD6B-A43F93D764B6}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{45CA07A9-47A8-488F-AD6B-A43F93D764B6}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{45CA07A9-47A8-488F-AD6B-A43F93D764B6}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{45CA07A9-47A8-488F-AD6B-A43F93D764B6}.Release|Any CPU.Build.0 = Release|Any CPU
+		{A64A1504-CE0D-48DE-95FE-86A44AE61AFC}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{A64A1504-CE0D-48DE-95FE-86A44AE61AFC}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{A64A1504-CE0D-48DE-95FE-86A44AE61AFC}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{A64A1504-CE0D-48DE-95FE-86A44AE61AFC}.Release|Any CPU.Build.0 = Release|Any CPU
+		{9A8E1731-B499-4F01-8862-B8E7FAB7534C}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{9A8E1731-B499-4F01-8862-B8E7FAB7534C}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{9A8E1731-B499-4F01-8862-B8E7FAB7534C}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{9A8E1731-B499-4F01-8862-B8E7FAB7534C}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(NestedProjects) = preSolution
+		{B8890996-D5EC-488A-A2DD-64A17265DEB4} = {66B7F8CC-28A7-428D-A7D9-F0013CC71E55}
+		{710C8A19-367E-4F56-8576-54E965856CB3} = {66B7F8CC-28A7-428D-A7D9-F0013CC71E55}
+		{45CA07A9-47A8-488F-AD6B-A43F93D764B6} = {A2F9DE87-D898-4200-8D8F-5C21B153E5A5}
+		{A64A1504-CE0D-48DE-95FE-86A44AE61AFC} = {66B7F8CC-28A7-428D-A7D9-F0013CC71E55}
+		{9A8E1731-B499-4F01-8862-B8E7FAB7534C} = {A2F9DE87-D898-4200-8D8F-5C21B153E5A5}
+	EndGlobalSection
+EndGlobal

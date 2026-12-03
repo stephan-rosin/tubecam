@@ -1,3 +1,9 @@
 .claude/
 *.3dmbak
 *.rhl
+bin/
+obj/
+artifacts/
+*.user
+.vs/
+TestResults/

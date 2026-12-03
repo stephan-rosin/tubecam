@@ -1,0 +1,5 @@
+# dotnet format enforces LF via .editorconfig, so checkouts must not convert to CRLF.
+* text=auto eol=lf
+*.3dm binary
+*.gh binary
+*.png binary

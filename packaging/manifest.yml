@@ -1,0 +1,15 @@
+---
+name: tubecam
+# Replaced by tools/install-package.ps1 with <Version> from Directory.Build.props.
+version: 0.0.0
+authors:
+- Stephan Rosin
+description: >
+  5-axis milling toolpaths for cuts in straight circular and elliptical tubes,
+  ending at Toolpath Planes for KUKA|prc and Robot Components.
+url: https://github.com/stephan-rosin/gh_plugin_5axis_cam
+keywords:
+- cam
+- milling
+- robot
+- toolpath

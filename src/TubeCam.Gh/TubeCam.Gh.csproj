@@ -1,0 +1,26 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Scaffolded with the Rhino.Templates "grasshopper" template for Rhino 8, retargeted to net8.0 because Rhino 8
+       defaults to .NET 8 since 8.20. -->
+  <PropertyGroup>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <RootNamespace>TubeCam.Gh</RootNamespace>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+    <TargetExt>.gha</TargetExt>
+    <NoWarn>NU1701;NETSDK1086</NoWarn>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Title>TubeCam</Title>
+    <Description>5-axis milling toolpaths for cuts in straight tubes, ending at robot planes.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Grasshopper" Version="8.21.25188.17001" ExcludeAssets="runtime" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\TubeCam.Core\TubeCam.Core.csproj" />
+    <ProjectReference Include="..\TubeCam.Rhino\TubeCam.Rhino.csproj" />
+  </ItemGroup>
+
+</Project>
