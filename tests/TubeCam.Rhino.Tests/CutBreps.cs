@@ -90,6 +90,14 @@ public static class CutBreps
         Brep.CreateBooleanIntersection(Box(-10, 10, 10, 40, -1e4, 1e4), Box(-1e4, 1e4, -1e4, 1e4, 100, 140), Tol).Single();
 
     /// <summary>
+    /// The box window x −10..10, z 100..140 cut off at the Tube surfaces, as a modeller leaves a Cut Body that cannot
+    /// stick out of the Tube: its caps lie on the cylinders of radius 25 + <paramref name="outerOffset"/> and
+    /// 20 + <paramref name="innerOffset"/>.
+    /// </summary>
+    public static Brep FlushBoxWindow(double outerOffset, double innerOffset) =>
+        Brep.CreateBooleanIntersection(BoxWindow(), Prism(300, [Circle(25 + outerOffset), Circle(20 + innerOffset)]), Tol).Single();
+
+    /// <summary>
     /// A window x −5..5, z 140..160 through the +Y wall, chamfered at 45° above a Wall Kink at y = 22.5: faces
     /// x = −5, z = 160, x = 5, z = 140 below the kink, and above it a chamfer face on each side.
     /// </summary>

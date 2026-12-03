@@ -85,14 +85,22 @@ public sealed class Cut
         return face.RulingAt(k, f).PointAt(0.5);
     }
 
+    /// <summary>
+    /// How far a modelled boundary or Cut Body face may lie off the Tube's outer or inner surface and still lie on it,
+    /// and how far apart sampled boundaries of neighbouring Wall Faces may lie and still coincide: 10 × the document
+    /// tolerance, 0.01 mm at 0.001 mm. A Cut Body that cannot stick out of the Tube ends on faces modelled onto its
+    /// surfaces a few micrometres off; those faces are not Wall Faces.
+    /// </summary>
+    /// <param name="tolerance">The document's absolute tolerance in millimetres.</param>
+    public static double ModellingTolerance(double tolerance) => 10 * tolerance;
+
     /// <param name="wallFaces">The Wall Faces in any order and direction.</param>
     /// <param name="tolerance">The document's absolute tolerance in millimetres.</param>
     public static Result<Cut> Create(Tube tube, IReadOnlyList<WallFace> wallFaces, double tolerance)
     {
         if (wallFaces.Count == 0) return Result<Cut>.Failure(CutErrors.DoesNotTouchTube);
 
-        // Neighbouring boundaries are sampled from separate intersection curves, each accurate to the tolerance.
-        var topology = CutTopology.Analyse(tube, wallFaces, 10 * tolerance);
+        var topology = CutTopology.Analyse(tube, wallFaces, ModellingTolerance(tolerance));
         return topology.HasValue
             ? Result<Cut>.Success(new Cut(tube, wallFaces, topology.Value))
             : Result<Cut>.Failure(topology.Diagnostics);

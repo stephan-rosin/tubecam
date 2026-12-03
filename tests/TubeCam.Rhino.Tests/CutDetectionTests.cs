@@ -247,6 +247,28 @@ public class CutDetectionTests
         });
     }
 
+    [TestCase(-0.005, 0.005)]
+    [TestCase(0.005, -0.005)]
+    public void Faces_lying_on_the_Tube_surfaces_within_the_modelling_tolerance_are_not_Wall_Faces(double outerOffset, double innerOffset)
+    {
+        var chain = ChainOf(FlushBoxWindow(outerOffset, innerOffset), out var cut);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(cut.WallFaces, Has.Count.EqualTo(4));
+            Assert.That(cut.WallFaces.Select(f => f.IsPlanar), Is.All.True);
+            Assert.That(cut.WallKinks, Is.Empty);
+            Assert.That(chain.IsClosed, Is.True);
+        });
+        AssertRulingsCrossTheWall(cut.Tube, chain);
+    }
+
+    [Test]
+    public void A_face_well_inside_the_wall_is_a_Wall_Face_and_leaves_a_blind_pocket()
+    {
+        AssertRefused([FlushBoxWindow(-0.05, 0)], "blind pocket");
+    }
+
     private static void AssertRefused(Brep[] bodies, string reason)
     {
         var result = CutDetection.Detect(DetectedTube(), bodies, Tol);

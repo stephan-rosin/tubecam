@@ -201,6 +201,24 @@ public class StackedWallFaceTests
         });
     }
 
+    [TestCase(-0.005, 0.005)]
+    [TestCase(0.005, -0.005)]
+    public void Boundaries_modelled_within_the_modelling_tolerance_of_the_Tube_surfaces_reach_them(double outerOffset, double innerOffset)
+    {
+        static Polyline Offset(Polyline rim, double by) =>
+            new(rim.Points.Select(p => p + new Vector(0, p.Y, p.Z).Unitize() * by));
+        var faces = BoxWindow().Select(f => WallFace.Planar(Offset(f.Outer, outerOffset), Offset(f.Inner, innerOffset))).ToArray();
+
+        var cut = CutOf(faces);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(Cut.ModellingTolerance(DocTolerance), Is.EqualTo(0.01).Within(1e-12));
+            Assert.That(cut.WallKinks, Is.Empty, "no face is taken for one stacked below another");
+            Assert.That(cut.Chain().Value.IsClosed, Is.True);
+        });
+    }
+
     private static double SignedAreaXY(IReadOnlyList<Point> points)
     {
         var area = 0.0;

@@ -17,6 +17,7 @@ public static class CutDetection
     private const int MinSamples = 16;
     private const int InsideGrid = 40;
     private const int StraightnessSamples = 5;
+    private const int EdgeSamples = 16;
 
     /// <summary>One Cut per Cut Body, in input order, or the errors of every invalid Cut Body.</summary>
     /// <param name="tolerance">The document's absolute tolerance in millimetres.</param>
@@ -50,17 +51,19 @@ public static class CutDetection
         materialPoint = null;
         if (body is null || !body.IsValid || !body.IsSolid) return Result<Cut>.Failure(CutErrors.NotClosed);
 
+        var modelling = Cut.ModellingTolerance(tolerance);
         var wallFaces = new List<BrepFace>();
         foreach (var face in body.Faces)
         {
+            if (LiesOn(tube.Outer, face, modelling) || LiesOn(tube.Inner, face, modelling)) continue;
             if (PointInMaterial(tube, face, tolerance) is not { } inside) continue;
             wallFaces.Add(face);
             materialPoint ??= inside;
         }
         if (wallFaces.Count == 0) return Result<Cut>.Failure(CutErrors.DoesNotTouchTube);
 
-        var outerRims = wallFaces.Select(f => Rims(f, wall.Outer, tolerance)).ToList();
-        var innerRims = wallFaces.Select(f => Rims(f, wall.Inner, tolerance)).ToList();
+        var outerRims = wallFaces.Select(f => Rims(f, tube.Outer, wall.Outer, tolerance)).ToList();
+        var innerRims = wallFaces.Select(f => Rims(f, tube.Inner, wall.Inner, tolerance)).ToList();
         if (outerRims.All(r => r.Length == 0) || innerRims.All(r => r.Length == 0))
             return Result<Cut>.Failure(CutErrors.BlindPocket);
 
@@ -117,8 +120,11 @@ public static class CutDetection
     private static bool OnTubeSurface(Tube tube, Point3d point, double tolerance)
     {
         var p = RhinoConvert.ToCore(point);
-        return Math.Abs(tube.Outer.SignedDistance(p)) <= 10 * tolerance || Math.Abs(tube.Inner.SignedDistance(p)) <= 10 * tolerance;
+        return OnContour(tube.Outer, p, tolerance) || OnContour(tube.Inner, p, tolerance);
     }
+
+    private static bool OnContour(TubeContour contour, CorePoint p, double tolerance) =>
+        Math.Abs(contour.SignedDistance(p)) <= Cut.ModellingTolerance(tolerance);
 
     /// <summary>The Wall Kink edges joined into one boundary curve, or null if there are none or they do not join into one.</summary>
     private static Curve? Join(IEnumerable<(int Upper, int Lower, Curve Edge)> kinks, double tolerance)
@@ -132,6 +138,23 @@ public static class CutDetection
     /// <summary>A point of the face strictly inside the wall material, or null if the face has none.</summary>
     private static Point3d? PointInMaterial(Tube tube, BrepFace face, double tolerance)
     {
+        foreach (var p in PointsOn(face))
+            if (StrictlyInWall(tube, RhinoConvert.ToCore(p), tolerance)) return p;
+        return null;
+    }
+
+    /// <summary>Whether the whole face lies on the contour's surface within the modelling tolerance.</summary>
+    private static bool LiesOn(TubeContour contour, BrepFace face, double modelling) =>
+        PointsOn(face).All(p => Math.Abs(contour.SignedDistance(RhinoConvert.ToCore(p))) <= modelling)
+        && face.AdjacentEdges().All(e => EdgeLiesOn(contour, face.Brep.Edges[e], modelling));
+
+    private static bool EdgeLiesOn(TubeContour contour, Curve edge, double modelling) =>
+        edge.DivideByCount(EdgeSamples, true).Select(edge.PointAt).Append(edge.PointAtEnd)
+            .All(p => Math.Abs(contour.SignedDistance(RhinoConvert.ToCore(p))) <= modelling);
+
+    /// <summary>A grid of points of the face, in rows across its trims.</summary>
+    private static IEnumerable<Point3d> PointsOn(BrepFace face)
+    {
         // The surface of a trimmed face can be far larger than the face, so the grid spans the trims only.
         var trims = face.OuterLoop.To2dCurve().GetBoundingBox(true);
         var (u, v) = (new Interval(trims.Min.X, trims.Max.X), new Interval(trims.Min.Y, trims.Max.Y));
@@ -141,10 +164,8 @@ public static class CutDetection
                 var pu = u.ParameterAt((i + 0.5) / InsideGrid);
                 var pv = v.ParameterAt((j + 0.5) / InsideGrid);
                 if (face.IsPointOnFace(pu, pv) == PointFaceRelation.Exterior) continue;
-                var p = face.PointAt(pu, pv);
-                if (StrictlyInWall(tube, RhinoConvert.ToCore(p), tolerance)) return p;
+                yield return face.PointAt(pu, pv);
             }
-        return null;
     }
 
     private static bool StrictlyInWall(Tube tube, CorePoint p, double tolerance)
@@ -155,9 +176,20 @@ public static class CutDetection
             && tube.Inner.SignedDistance(p) > tolerance;
     }
 
-    /// <summary>The joined curves where the face meets a surface of the Tube.</summary>
-    private static Curve[] Rims(BrepFace face, Surface surface, double tolerance)
+    /// <summary>
+    /// The joined curves where the face meets a surface of the Tube: its edges that lie on the surface within the
+    /// modelling tolerance, where it ends on a face modelled onto the surface, otherwise its intersection with it.
+    /// </summary>
+    private static Curve[] Rims(BrepFace face, TubeContour contour, Surface surface, double tolerance)
     {
+        var modelling = Cut.ModellingTolerance(tolerance);
+        var onSurface = face.AdjacentEdges()
+            .Select(e => face.Brep.Edges[e])
+            .Where(e => EdgeLiesOn(contour, e, modelling))
+            .Select(e => e.DuplicateCurve())
+            .ToList();
+        if (onSurface.Count > 0) return Curve.JoinCurves(onSurface, modelling);
+
         using var faceBrep = face.DuplicateFace(false);
         if (!Intersection.BrepSurface(faceBrep, surface, tolerance, out var curves, out _) || curves.Length == 0)
             return [];
