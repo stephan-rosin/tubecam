@@ -14,6 +14,9 @@ public class SwarfContourRoughingTests
     private static readonly Tool Tool6 = Tool.Create(6, 20).Value;
     private static readonly double Tan3 = Math.Tan(3 * Math.PI / 180);
 
+    /// <summary>Roughing alone: no Finishing Pass, so no Wall Allowance, and no Overrun on the last Pass.</summary>
+    private static readonly SwarfContour RoughingOnly = new() { MaxDepthStep = 2, FinishingPass = false, Overrun = 0 };
+
     private static OperationSettings Settings(double rampDegrees = 3) => new()
     {
         Tool = Tool6,
@@ -106,7 +109,7 @@ public class SwarfContourRoughingTests
 
         // Near the sharp inner Corners the offset planes of both faces meet, so a tip there has no single Ruling
         // (Corners are handled separately).
-        var feeds = Cutting(Plan(cut, new SwarfContour { MaxDepthStep = 2 }))
+        var feeds = Cutting(Plan(cut, RoughingOnly))
             .Where(e => e.Motion == MotionType.Feed && !NearBoxCorner(e.Plane.Origin));
 
         var fractions = feeds.Select(e => OnOffsetRuling(chain, e.Plane.Origin, Tool6.Radius)).ToList();
@@ -126,7 +129,7 @@ public class SwarfContourRoughingTests
     {
         // On the face y = 10 of the box window the outer rim is straight at z = sqrt(625 - 100) and the Rulings are
         // vertical, so the depth along the Ruling is the drop in z of the tip, which runs at y = 7.
-        var cutting = Cutting(Plan(CutOf(TubeFixtures.Circular(), BoxWindow()), new SwarfContour { MaxDepthStep = 2 }));
+        var cutting = Cutting(Plan(CutOf(TubeFixtures.Circular(), BoxWindow()), RoughingOnly));
         static bool OnLongFace(Point tip) => Math.Abs(tip.Y - 7) < 1e-6 && tip.X > 200 - 1e-6 && tip.X < 240 + 1e-6;
 
         var ramps = cutting.Zip(cutting.Skip(1))
@@ -151,7 +154,7 @@ public class SwarfContourRoughingTests
         var cut = CutOf(TubeFixtures.Circular(), BoxWindow());
         var chain = cut.Chain().Value;
 
-        var cutting = Cutting(Plan(cut, new SwarfContour { MaxDepthStep = 2 }, Settings(rampDegrees: 90)));
+        var cutting = Cutting(Plan(cut, RoughingOnly, Settings(rampDegrees: 90)));
 
         var plunges = cutting.Zip(cutting.Skip(1)).Where(p => p.Second.Motion == MotionType.Plunge).ToList();
         var start = new Point(220, 7, Height(OuterRadius, 10));
@@ -176,7 +179,7 @@ public class SwarfContourRoughingTests
         var cut = CutOf(TubeFixtures.Circular(), BoxWindow());
         var chain = cut.Chain().Value;
 
-        var cutting = Cutting(Plan(cut, new SwarfContour { MaxDepthStep = 2 }));
+        var cutting = Cutting(Plan(cut, RoughingOnly));
 
         var atFullDepth = cutting.Select(e => OnOffsetRuling(chain, e.Plane.Origin, Tool6.Radius).Fraction > 1 - 1e-4).ToList();
         var fullDepthMoves = Enumerable.Range(1, cutting.Count - 1)
@@ -200,7 +203,7 @@ public class SwarfContourRoughingTests
     public void Climb_keeps_the_Part_on_the_right_seen_from_outside_and_Conventional_on_the_left(MillingDirection direction, int xSign)
     {
         // On the face y = 10 the Part lies at y > 10: seen from above it is on the right when travelling towards −x.
-        var cutting = Cutting(Plan(CutOf(TubeFixtures.Circular(), BoxWindow()), new SwarfContour { MaxDepthStep = 2, MillingDirection = direction }));
+        var cutting = Cutting(Plan(CutOf(TubeFixtures.Circular(), BoxWindow()), RoughingOnly with { MillingDirection = direction }));
 
         var moves = cutting.Zip(cutting.Skip(1))
             .Where(p => Math.Abs(p.First.Plane.Origin.Y - 7) < 1e-6 && Math.Abs(p.Second.Plane.Origin.Y - 7) < 1e-6)
@@ -215,7 +218,7 @@ public class SwarfContourRoughingTests
     [Test]
     public void A_closed_chain_starts_in_the_middle_of_its_longest_Wall_Face_at_depth_0()
     {
-        var first = Cutting(Plan(CutOf(TubeFixtures.Circular(), BoxWindow()), new SwarfContour { MaxDepthStep = 2 }))[0];
+        var first = Cutting(Plan(CutOf(TubeFixtures.Circular(), BoxWindow()), RoughingOnly))[0];
 
         Assert.That(first.Plane.Origin.IsEqualTo(new Point(220, 7, Height(OuterRadius, 10)), 1e-6), Is.True, $"{first.Plane.Origin}");
     }
@@ -223,7 +226,7 @@ public class SwarfContourRoughingTests
     [Test]
     public void A_Start_Point_moves_the_start_to_the_closest_point_of_the_outer_boundary()
     {
-        var strategy = new SwarfContour { MaxDepthStep = 2, StartPoint = new Point(230, -14, 30) };
+        var strategy = RoughingOnly with { StartPoint = new Point(230, -14, 30) };
 
         var first = Cutting(Plan(CutOf(TubeFixtures.Circular(), BoxWindow()), strategy))[0];
 
@@ -234,7 +237,7 @@ public class SwarfContourRoughingTests
     public void Passes_on_a_notch_zigzag_beyond_the_end_face_with_free_air_descents_and_horizontal_feed_in()
     {
         // The notch y −5..5 up to x = 150 is open at the start end face x = 100. Its 5.1 mm Rulings need 3 Passes.
-        var cutting = Cutting(Plan(CutOf(TubeFixtures.Circular(), BoxNotch()), new SwarfContour { MaxDepthStep = 2 }));
+        var cutting = Cutting(Plan(CutOf(TubeFixtures.Circular(), BoxNotch()), RoughingOnly));
         var beyond = StartFaceX - (Tool6.Radius + 20);
         bool Outside(ToolpathEntry e) => Math.Abs(e.Plane.Origin.X - beyond) < 1e-6;
 
@@ -267,7 +270,7 @@ public class SwarfContourRoughingTests
         var cut = CutOf(TubeFixtures.Circular(), CylinderHole(250, 5));
         var chain = cut.Chain().Value;
 
-        var cutting = Cutting(Plan(cut, new SwarfContour { MaxDepthStep = 2 }));
+        var cutting = Cutting(Plan(cut, RoughingOnly));
 
         // The hole is a 256-gon, so the measured depth fraction is accurate to about 0.003.
         const double accuracy = 0.003;
@@ -287,7 +290,7 @@ public class SwarfContourRoughingTests
     [TestCase(91)]
     public void A_Ramp_Angle_outside_0_to_90_degrees_is_refused(double degrees)
     {
-        var result = new SwarfContour { MaxDepthStep = 2 }.Plan(CutOf(TubeFixtures.Circular(), BoxWindow()), Settings(degrees));
+        var result = RoughingOnly.Plan(CutOf(TubeFixtures.Circular(), BoxWindow()), Settings(degrees));
 
         Assert.Multiple(() =>
         {

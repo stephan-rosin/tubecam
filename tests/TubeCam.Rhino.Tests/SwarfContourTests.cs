@@ -23,7 +23,7 @@ public class SwarfContourTests
             RobotPosition = new CorePoint(0, 1500, 600),
         };
 
-        var toolpath = new SwarfContour { MaxDepthStep = 2 }.Plan(cut, settings);
+        var toolpath = new SwarfContour { MaxDepthStep = 2, FinishingPass = false }.Plan(cut, settings);
         Assert.That(toolpath.HasValue, Is.True, string.Join("; ", toolpath.Diagnostics.Select(d => d.Message)));
 
         // Round-trip through Rhino planes as the components output them.
