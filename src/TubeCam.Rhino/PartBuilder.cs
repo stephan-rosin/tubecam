@@ -14,7 +14,7 @@ public sealed record PartBuild(Part Part, Mesh? Mesh, bool IsComposed);
 public static class PartBuilder
 {
     /// <summary>Largest distance (mm) between the Part mesh and the exact surfaces.</summary>
-    public const double ChordTolerance = 0.005;
+    public const double ChordTolerance = Part.ChordTolerance;
 
     /// <summary>
     /// The Brep boolean of the analytic Tube minus the Cut Bodies, meshed at <see cref="ChordTolerance"/>; if the

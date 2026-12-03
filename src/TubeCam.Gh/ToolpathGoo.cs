@@ -46,7 +46,7 @@ public sealed class ToolpathGoo : GH_Goo<Toolpath>, IGH_PreviewData
         if (Previewed() is not { } preview) return;
         args.Pipeline.DrawPolyline(preview.Path, args.Color, args.Thickness);
         args.Pipeline.DrawLines(preview.Axes, args.Color, 1);
-        args.Pipeline.DrawLines(preview.Rolls, Color.Red, 1);
+        args.Pipeline.DrawLines(preview.Rolls, Color.RoyalBlue, 1);
         if (preview.GougeAxes.Length == 0) return;
         args.Pipeline.DrawLines(preview.GougeAxes, Color.Red, 3);
         args.Pipeline.DrawPoints(preview.GougePoints, PointStyle.RoundSimple, 5, Color.Red);
