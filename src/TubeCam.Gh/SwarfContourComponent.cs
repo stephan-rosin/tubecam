@@ -32,6 +32,7 @@ public sealed class SwarfContourComponent : OperationComponent
     private const string TabPositions = "Tab Positions";
     private const string TabWidth = "Tab Width";
     private const string TabHeight = "Tab Height";
+    private const string WallFaceIndices = "Wall Face Indices";
 
     private static readonly OptionalInput[] Optionals =
     [
@@ -86,6 +87,10 @@ public sealed class SwarfContourComponent : OperationComponent
             () => new Param_Point(), GH_ParamAccess.list),
         OptionalInput.Number(TabWidth, "TW", "Length of tip path over which a Tab keeps its full height in mm; default 5"),
         OptionalInput.Number(TabHeight, "TH", "Material a Tab leaves above the inner boundary in mm; default 1"),
+        new OptionalInput(WallFaceIndices, "WF",
+            "Indices of the Wall Faces to machine, side-by-side neighbours in any order; required when the Cut has " +
+            "stacked Wall Faces; default all Wall Faces",
+            () => new Param_Integer(), GH_ParamAccess.list),
     ];
 
     public SwarfContourComponent()
@@ -186,6 +191,7 @@ public sealed class SwarfContourComponent : OperationComponent
             TabPositions = OptionalList<Point3d>(da, TabPositions).Where(p => p.IsValid).Select(p => RhinoConvert.ToCore(p)).ToList(),
             TabWidth = Optional(da, TabWidth, strategy.TabWidth),
             TabHeight = Optional(da, TabHeight, strategy.TabHeight),
+            WallFaceIndices = OptionalList<int>(da, WallFaceIndices),
         };
         if (!TryGetValue(strategy.Plan(cut.Value, settings), out var toolpath)) return;
         da.SetData(0, new ToolpathGoo(toolpath));

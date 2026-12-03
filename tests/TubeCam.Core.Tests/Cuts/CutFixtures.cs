@@ -154,6 +154,98 @@ public static class CutFixtures
         return new Point((c1 * b2 - c2 * b1) / det, (a1 * c2 - a2 * c1) / det, z);
     }
 
+    /// <summary>
+    /// A round hole around the vertical line through (x, 0) with two Wall Faces stacked through the wall, meeting at a
+    /// Wall Kink on the circle of radius <paramref name="kinkRadius"/> at height <paramref name="kinkHeight"/>: face 0
+    /// from the Outer Rim down to the Wall Kink, face 1 from there to the Inner Rim. Each face is a cone whose Rulings
+    /// lie in the planes through the hole's axis. An overhang angle tilts a face's normal into the Part from the
+    /// horizontal towards +Z: positive leans the face over the opening, negative opens it outward like a chamfer.
+    /// </summary>
+    public static WallFace[] StackedHole(
+        double x, double kinkRadius, double kinkHeight, double upperOverhang, double lowerOverhang, int samples = 256)
+    {
+        var kink = new List<Point>();
+        var outer = new List<Point>();
+        var inner = new List<Point>();
+        for (var i = 0; i < samples; i++)
+        {
+            var phi = 2 * Math.PI * i / samples;
+            var radial = new Vector(Math.Cos(phi), Math.Sin(phi), 0);
+            var k = new Point(x + kinkRadius * radial.X, kinkRadius * radial.Y, kinkHeight);
+            var up = -radial * Math.Sin(upperOverhang) + Vector.ZAxis * Math.Cos(upperOverhang);
+            var down = radial * Math.Sin(lowerOverhang) - Vector.ZAxis * Math.Cos(lowerOverhang);
+            kink.Add(k);
+            outer.Add(OntoCylinder(k, up, OuterRadius));
+            inner.Add(OntoCylinder(k, down, InnerRadius));
+        }
+        kink.Add(kink[0]);
+        outer.Add(outer[0]);
+        inner.Add(inner[0]);
+        return
+        [
+            WallFace.Ruled(new Polyline(outer), new Polyline(kink)),
+            WallFace.Ruled(new Polyline(kink), new Polyline(inner)),
+        ];
+    }
+
+    /// <summary>A side of a <see cref="StackedWindow"/>: one plane through the whole wall, or two stacked at a Wall Kink.</summary>
+    public readonly record struct StackedSide(Side Upper, Side? Lower);
+
+    /// <summary>
+    /// A side of a stacked window over the vertical plane through (x, y) with horizontal normal
+    /// <paramref name="normal"/>, with a Wall Kink at height <paramref name="kinkHeight"/>. The overhang angles tilt
+    /// each face's normal from the horizontal towards +Z: positive leans the face over the opening, negative opens it
+    /// outward like a chamfer.
+    /// </summary>
+    public static StackedSide SteppedSide(double x, double y, Vector normal, double kinkHeight, double upperOverhang, double lowerOverhang)
+    {
+        var origin = new Point(x, y, kinkHeight);
+        Side Tilted(double overhang) => new(origin, (normal.Unitize() * Math.Cos(overhang) + Vector.ZAxis * Math.Sin(overhang)).Unitize());
+        return new StackedSide(Tilted(upperOverhang), Tilted(lowerOverhang));
+    }
+
+    public static StackedSide FullSide(double x, double y, Vector normal) => new(SideAt(x, y, normal), null);
+
+    /// <summary>
+    /// The planar Wall Faces of a convex window whose sides may be stepped at a Wall Kink at
+    /// <paramref name="kinkHeight"/>. In side order, a full side gives one face, a stepped side its upper face and
+    /// then its lower face.
+    /// </summary>
+    public static WallFace[] StackedWindow(IReadOnlyList<StackedSide> sides, double kinkHeight)
+    {
+        var faces = new List<WallFace>();
+        for (var i = 0; i < sides.Count; i++)
+        {
+            var (side, before, after) = (sides[i], sides[(i + sides.Count - 1) % sides.Count], sides[(i + 1) % sides.Count]);
+            Side Lower(StackedSide s) => s.Lower ?? s.Upper;
+            var outer = Rim(side.Upper, before.Upper, after.Upper, OuterRadius, 200);
+            if (side.Lower is not { } lower)
+            {
+                var inner = Rim(side.Upper, Lower(before), Lower(after), InnerRadius, 170);
+                faces.Add(WallFace.Planar(outer, inner, before.Lower is null, after.Lower is null));
+                continue;
+            }
+            var from = CornerAt(before.Upper, side.Upper, kinkHeight);
+            var to = CornerAt(side.Upper, after.Upper, kinkHeight);
+            var kink = new Polyline(Enumerable.Range(0, 101).Select(k => Point.Interpolate(from, to, k / 100.0)));
+            faces.Add(WallFace.Planar(outer, kink));
+            faces.Add(WallFace.Planar(kink, Rim(lower, Lower(before), Lower(after), InnerRadius, 170)));
+        }
+        return faces.ToArray();
+    }
+
+    /// <summary>
+    /// The box window x 200..240, y −6..6 with every side stepped at height 22: faces 2i (upper) and 2i + 1 (lower)
+    /// on the sides x = 200, y = 6, x = 240, y = −6.
+    /// </summary>
+    public static WallFace[] StackedBox(double upperOverhang, double lowerOverhang, double kinkHeight = 22) => StackedWindow(
+    [
+        SteppedSide(200, 0, -Vector.XAxis, kinkHeight, upperOverhang, lowerOverhang),
+        SteppedSide(0, 6, Vector.YAxis, kinkHeight, upperOverhang, lowerOverhang),
+        SteppedSide(240, 0, Vector.XAxis, kinkHeight, upperOverhang, lowerOverhang),
+        SteppedSide(0, -6, -Vector.YAxis, kinkHeight, upperOverhang, lowerOverhang),
+    ], kinkHeight);
+
     public static WallFace Reversed(WallFace face) => face.IsPlanar
         ? WallFace.Planar(Reverse(face.Outer), Reverse(face.Inner))
         : WallFace.Ruled(Reverse(face.Outer), Reverse(face.Inner));
