@@ -2,6 +2,7 @@ using TubeCam.Core.Cuts;
 using TubeCam.Core.Diagnostics;
 using TubeCam.Core.Geometry;
 using TubeCam.Core.Toolpaths;
+using TubeCam.Core.Tubes;
 
 namespace TubeCam.Core.Strategies;
 
@@ -40,9 +41,9 @@ internal sealed class SwarfTabs
     /// points of the Tab Positions, with a warning for each that reaches a Corner or the Lead In region, or else
     /// Tab Count Tabs spaced evenly and moved clear of them where needed.
     /// </summary>
-    public static Result<SwarfTabs> Place(CutChain chain, OperationSettings settings, SwarfContour strategy)
+    public static Result<SwarfTabs> Place(CutChain chain, Tube tube, OperationSettings settings, SwarfContour strategy)
     {
-        var placement = new Placement(chain, settings, strategy);
+        var placement = new Placement(chain, tube, settings, strategy);
         var diagnostics = new List<Diagnostic>();
         List<double> centres;
         if (strategy.TabPositions.Count > 0)
@@ -93,6 +94,7 @@ internal sealed class SwarfTabs
     private sealed class Placement
     {
         private readonly CutChain _chain;
+        private readonly Tube _tube;
         private readonly OperationSettings _settings;
         private readonly SwarfContour _strategy;
         private readonly double _reach;
@@ -100,9 +102,10 @@ internal sealed class SwarfTabs
         private readonly int _sign;
         private readonly double _leadSpan;
 
-        public Placement(CutChain chain, OperationSettings settings, SwarfContour strategy)
+        public Placement(CutChain chain, Tube tube, OperationSettings settings, SwarfContour strategy)
         {
             _chain = chain;
+            _tube = tube;
             _settings = settings;
             _strategy = strategy;
             _reach = strategy.TabWidth / 2 + settings.Tool.Radius + strategy.TabHeight + strategy.Overrun;
@@ -183,15 +186,28 @@ internal sealed class SwarfTabs
         private bool Overlap(double a, double b) => Distance(_chain, a, b) < HalfLength(a) + HalfLength(b);
 
         /// <summary>Chain parameter from a Tab's middle to the end of its flank.</summary>
-        private double HalfLength(double centre) => _reach / Scale(centre);
+        private double HalfLength(double centre) => (_reach + Rise(centre)) / Scale(centre);
 
-        private (Point Tip, Vector Axis) TabTip(double t)
+        /// <summary>How much higher the Tab tip lies than at the Wall Face, where the inner surface rises across the kerf.</summary>
+        private double Rise(double t)
+        {
+            var (top, bottom, axis) = TabAxis(t);
+            return Math.Max(top.DistanceTo(bottom) - TipDisc.HighestInnerDepth(_tube, top, axis, Radius, top.DistanceTo(bottom)), 0);
+        }
+
+        private (Point Top, Point Bottom, Vector Axis) TabAxis(double t)
         {
             var ruling = _chain.RulingAt(t);
             var top = ruling.From - _chain.NormalAt(t, 0) * Radius;
             var bottom = ruling.To - _chain.NormalAt(t, 1) * Radius;
-            var axis = (bottom - top).Unitize();
-            return (top + axis * Math.Max(top.DistanceTo(bottom) - _strategy.TabHeight, 0), axis);
+            return (top, bottom, (bottom - top).Unitize());
+        }
+
+        private (Point Tip, Vector Axis) TabTip(double t)
+        {
+            var (top, bottom, axis) = TabAxis(t);
+            var length = TipDisc.HighestInnerDepth(_tube, top, axis, Radius, top.DistanceTo(bottom));
+            return (top + axis * Math.Max(length - _strategy.TabHeight, 0), axis);
         }
 
         private double Wrap(double t) => t - _chain.Length * Math.Floor(t / _chain.Length);
