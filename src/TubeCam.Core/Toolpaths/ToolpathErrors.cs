@@ -9,6 +9,11 @@ public static class ToolpathErrors
     public static Diagnostic NotPositive(string input, double value) =>
         Diagnostic.Error($"{input} must be greater than zero, but is {Format(value)}.");
 
+    public static Diagnostic RetractNotAboveSafety(double retractDistance, double safetyDistance) =>
+        Diagnostic.Error(
+            $"Retract Distance {Format(retractDistance)} mm must be larger than Safety Distance " +
+            $"{Format(safetyDistance)} mm, so the feed switch lies below the Retract Surface.");
+
     public static Diagnostic MinPointSpacingRaised(double given) =>
         Diagnostic.Warning(
             $"Min Point Spacing {Format(given)} mm is below the floor of {Format(PointDensity.SpacingFloor)} mm; " +
