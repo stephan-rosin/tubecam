@@ -44,7 +44,6 @@ internal sealed class SwarfPasses
     private readonly int _passCount;
     private readonly double _rampSlope;
     private readonly double _allowance;
-    private readonly double _lastRoughingOverrun;
     private readonly List<Station> _stations = [];
     private double _fraction;
     private bool _ramped;
@@ -60,7 +59,6 @@ internal sealed class SwarfPasses
         _passCount = Math.Max(1, (int)Math.Ceiling(LongestRuling(chain) / strategy.MaxDepthStep - 1e-9));
         _rampSlope = Math.Tan(settings.Linking.RampAngle);
         _allowance = strategy.FinishingPass ? strategy.WallAllowance : 0;
-        _lastRoughingOverrun = strategy.FinishingPass ? 0 : strategy.Overrun;
     }
 
     /// <summary>A 90° Ramp Angle: each Ramp is a plunge along the Ruling at the start of its Pass.</summary>
@@ -324,7 +322,7 @@ internal sealed class SwarfPasses
     private ToolPose FinishingPose(double t, double offset)
     {
         var (top, bottom) = OffsetRuling(t, offset);
-        return PoseAt(t, offset, top.DistanceTo(bottom) + _strategy.Overrun);
+        return PoseAt(t, offset, top.DistanceTo(bottom) + OverrunAt(t));
     }
 
     /// <summary>
@@ -335,6 +333,8 @@ internal sealed class SwarfPasses
     {
         var (top, bottom) = OffsetRuling(t, offset);
         var axis = (bottom - top).Unitize();
+        if (_chain.LowerFaceAt(t) is { } lower)
+            depth = Math.Min(depth, TipDisc.DeepestAbove(lower, top, axis, Radius, top.DistanceTo(bottom)));
         if (_tabs is not null) depth = Math.Min(depth, _tabs.MaxDepth(t, top.DistanceTo(bottom)));
         return new ToolPose(top + axis * depth, axis);
     }
@@ -346,7 +346,7 @@ internal sealed class SwarfPasses
     private double Depth(double t, double fraction)
     {
         var lastStep = Math.Clamp(fraction * _passCount - (_passCount - 1), 0, 1);
-        return fraction * EngagedLength(t) + _lastRoughingOverrun * lastStep;
+        return fraction * EngagedLength(t) + LastRoughingOverrun(t) * lastStep;
     }
 
     /// <summary>The depth fraction at which <see cref="Depth"/> equals <paramref name="depth"/>.</summary>
@@ -354,8 +354,14 @@ internal sealed class SwarfPasses
     {
         var length = EngagedLength(t);
         if (depth <= length * (_passCount - 1) / _passCount) return depth / length;
-        return (depth + _lastRoughingOverrun * (_passCount - 1)) / (length + _lastRoughingOverrun * _passCount);
+        var overrun = LastRoughingOverrun(t);
+        return (depth + overrun * (_passCount - 1)) / (length + overrun * _passCount);
     }
+
+    /// <summary>The Overrun where the face at <paramref name="t"/> is Inner Clear, otherwise 0.</summary>
+    private double OverrunAt(double t) => _chain.LowerFaceAt(t) is null ? _strategy.Overrun : 0;
+
+    private double LastRoughingOverrun(double t) => _strategy.FinishingPass ? 0 : OverrunAt(t);
 
     /// <summary>
     /// The Ruling at <paramref name="t"/> with both ends moved by <paramref name="offset"/> against their own face

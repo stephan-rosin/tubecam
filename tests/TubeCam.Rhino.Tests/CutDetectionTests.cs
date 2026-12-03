@@ -204,6 +204,49 @@ public class CutDetectionTests
         AssertRefused([Ball()], "Wall Face 0 is doubly curved");
     }
 
+    [Test]
+    public void Planar_faces_on_surfaces_much_larger_than_the_faces_are_detected()
+    {
+        var chain = ChainOf(TrimmedBoxWindow(), out var cut);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(cut.WallFaces, Has.Count.EqualTo(4));
+            Assert.That(chain.IsClosed, Is.True);
+        });
+    }
+
+    [Test]
+    public void A_chamfered_window_gives_stacked_Wall_Faces_with_Wall_Kinks_and_a_chain_per_band()
+    {
+        var result = CutDetection.Detect(DetectedTube(), [ChamferedWindow()], Tol);
+        Assert.That(result.HasValue, Is.True, string.Join("; ", result.Diagnostics.Select(d => d.Message)));
+        var cut = result.Value.Single();
+
+        var lower = cut.WallKinks.Select(k => k.LowerFace).ToList();
+        var upper = cut.WallKinks.Select(k => k.UpperFace).ToList();
+        var lowerChain = cut.Chain(lower);
+        var upperChain = cut.Chain(upper);
+        Assert.Multiple(() =>
+        {
+            Assert.That(cut.WallFaces, Has.Count.EqualTo(8));
+            Assert.That(cut.WallKinks, Has.Count.EqualTo(4));
+            Assert.That(lower.Concat(upper).Distinct().Count(), Is.EqualTo(8));
+            Assert.That(Enumerable.Range(0, 8).All(i => cut.IsOuterClear(i) && cut.IsInnerClear(i)), Is.True);
+            Assert.That(cut.Chain().HasValue, Is.False, "stacked faces need a selection");
+            Assert.That(lowerChain.HasValue && lowerChain.Value.IsClosed, Is.True, string.Join("; ", lowerChain.Diagnostics.Select(d => d.Message)));
+            Assert.That(upperChain.HasValue && upperChain.Value.IsClosed, Is.True, string.Join("; ", upperChain.Diagnostics.Select(d => d.Message)));
+            for (var k = 0; k < 32; k++)
+            {
+                var t = lowerChain.Value.Length * (k + 0.5) / 32;
+                var ruling = lowerChain.Value.RulingAt(t);
+                Assert.That(ruling.From.Y, Is.EqualTo(22.5).Within(0.01), $"lower chain starts at the kink, t = {t}");
+                Assert.That(cut.Tube.Inner.SignedDistance(ruling.To), Is.EqualTo(0).Within(0.01), $"t = {t}");
+                Assert.That(upperChain.Value.RulingAt(t).To.Y, Is.EqualTo(22.5).Within(0.01), $"upper chain ends at the kink, t = {t}");
+            }
+        });
+    }
+
     private static void AssertRefused(Brep[] bodies, string reason)
     {
         var result = CutDetection.Detect(DetectedTube(), bodies, Tol);

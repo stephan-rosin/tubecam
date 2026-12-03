@@ -64,6 +64,7 @@ public static class CutDetection
         if (outerRims.All(r => r.Length == 0) || innerRims.All(r => r.Length == 0))
             return Result<Cut>.Failure(CutErrors.BlindPocket);
 
+        var kinks = Kinks(tube, wallFaces, tolerance);
         var faces = new List<WallFace>();
         for (var w = 0; w < wallFaces.Count; w++)
         {
@@ -72,12 +73,15 @@ public static class CutDetection
             int? rulingDirection = planar ? null : RulingDirection(tube, face, tolerance);
             if (!planar && rulingDirection is null) return Result<Cut>.Failure(CutErrors.DoublyCurved(w));
             if (outerRims[w].Length > 1 || innerRims[w].Length > 1) return Result<Cut>.Failure(CutErrors.MoreThanOneWallRegion);
-            if (outerRims[w].Length == 0 || innerRims[w].Length == 0)
-                return Result<Cut>.Failure(CutErrors.NotThroughWholeWall(w));
+
+            var top = outerRims[w].Length == 1 ? outerRims[w][0] : Join(kinks.Where(k => k.Lower == w), tolerance);
+            var bottom = innerRims[w].Length == 1 ? innerRims[w][0] : Join(kinks.Where(k => k.Upper == w), tolerance);
+            if (top is null) return Result<Cut>.Failure(CutErrors.NoBoundary(w, outer: true));
+            if (bottom is null) return Result<Cut>.Failure(CutErrors.NoBoundary(w, outer: false));
 
             var sampled = planar
-                ? SamplePlanar(face, outerRims[w][0], innerRims[w][0], tolerance)
-                : SampleRuled(tube, face, rulingDirection!.Value, outerRims[w][0], w, tolerance);
+                ? SamplePlanar(face, top, bottom, tolerance)
+                : SampleRuled(tube, face, rulingDirection!.Value, top, innerRims[w].Length == 1 ? null : bottom, w, tolerance);
             if (!sampled.HasValue) return Result<Cut>.Failure(sampled.Diagnostics);
             faces.Add(sampled.Value);
         }
@@ -85,10 +89,52 @@ public static class CutDetection
         return Cut.Create(tube, faces, tolerance);
     }
 
+    /// <summary>
+    /// Edges shared by two Wall Faces that lie inside the wall without reaching either Tube surface: Wall Kinks
+    /// between stacked faces. An edge running from a surface or from outside into the wall is a Corner between
+    /// side-by-side faces instead. The upper face is the
+    /// one whose area centroid lies nearer the outer surface.
+    /// </summary>
+    private static List<(int Upper, int Lower, Curve Edge)> Kinks(Tube tube, List<BrepFace> wallFaces, double tolerance)
+    {
+        var index = wallFaces.Select((f, i) => (f.FaceIndex, i)).ToDictionary(p => p.FaceIndex, p => p.i);
+        var depth = wallFaces.Select(f => tube.Outer.SignedDistance(RhinoConvert.ToCore(AreaMassProperties.Compute(f).Centroid))).ToList();
+        var brep = wallFaces[0].Brep;
+        var kinks = new List<(int, int, Curve)>();
+        foreach (var edge in brep.Edges)
+        {
+            var adjacent = edge.AdjacentFaces().Where(index.ContainsKey).Select(f => index[f]).Distinct().ToList();
+            if (adjacent.Count != 2) continue;
+            if (OnTubeSurface(tube, edge.PointAtStart, tolerance) || OnTubeSurface(tube, edge.PointAtEnd, tolerance)) continue;
+            var inside = edge.DivideByCount(16, true).Select(t => RhinoConvert.ToCore(edge.PointAt(t)));
+            if (!inside.All(p => InWallInclusive(tube, p, 10 * tolerance))) continue;
+            var (a, b) = (adjacent[0], adjacent[1]);
+            kinks.Add(depth[a] >= depth[b] ? (a, b, edge.DuplicateCurve()) : (b, a, edge.DuplicateCurve()));
+        }
+        return kinks;
+    }
+
+    private static bool OnTubeSurface(Tube tube, Point3d point, double tolerance)
+    {
+        var p = RhinoConvert.ToCore(point);
+        return Math.Abs(tube.Outer.SignedDistance(p)) <= 10 * tolerance || Math.Abs(tube.Inner.SignedDistance(p)) <= 10 * tolerance;
+    }
+
+    /// <summary>The Wall Kink edges joined into one boundary curve, or null if there are none or they do not join into one.</summary>
+    private static Curve? Join(IEnumerable<(int Upper, int Lower, Curve Edge)> kinks, double tolerance)
+    {
+        var edges = kinks.Select(k => k.Edge).ToList();
+        if (edges.Count == 0) return null;
+        var joined = Curve.JoinCurves(edges, 10 * tolerance);
+        return joined.Length == 1 ? joined[0] : null;
+    }
+
     /// <summary>A point of the face strictly inside the wall material, or null if the face has none.</summary>
     private static Point3d? PointInMaterial(Tube tube, BrepFace face, double tolerance)
     {
-        var (u, v) = (face.Domain(0), face.Domain(1));
+        // The surface of a trimmed face can be far larger than the face, so the grid spans the trims only.
+        var trims = face.OuterLoop.To2dCurve().GetBoundingBox(true);
+        var (u, v) = (new Interval(trims.Min.X, trims.Max.X), new Interval(trims.Min.Y, trims.Max.Y));
         for (var i = 0; i < InsideGrid; i++)
             for (var j = 0; j < InsideGrid; j++)
             {
@@ -156,12 +202,15 @@ public static class CutDetection
             LateralEdgeIsStraight(face, o[^1], i[^1], tolerance)));
     }
 
-    /// <summary>Synchronised Rulings: through each outer rim sample along the face's straight isocurve to the inner surface.</summary>
-    private static Result<WallFace> SampleRuled(Tube tube, BrepFace face, int direction, Curve outerRim, int index, double tolerance)
+    /// <summary>
+    /// Synchronised Rulings: through each sample of the boundary nearer the outer surface along the face's straight
+    /// isocurve to the inner surface, or to the Wall Kink <paramref name="kink"/> below the face.
+    /// </summary>
+    private static Result<WallFace> SampleRuled(Tube tube, BrepFace face, int direction, Curve top, Curve? kink, int index, double tolerance)
     {
         var surface = face.UnderlyingSurface();
         using var faceBrep = face.DuplicateFace(false);
-        var outer = Sample(outerRim).Points;
+        var outer = Sample(top).Points;
         var inner = new List<CorePoint>(outer.Count);
         foreach (var o in outer)
         {
@@ -171,15 +220,29 @@ public static class CutDetection
             var d = RhinoConvert.ToCore(iso.PointAtEnd - iso.PointAtStart);
             var inward = -tube.WallNormal(o);
             if (d.Dot(inward) < 0) d = -d;
-            var inPlane = d.ProjectPerpendicularTo(tube.Frame.XAxis).Length / d.Length;
-            var distance = inPlane > 1e-3 ? tube.Inner.DistanceAlongRay(o, d) : null;
-            if (distance is null) return Result<WallFace>.Failure(CutErrors.RulingsDoNotCrossWall(index));
-            var end = o + d.Unitize() * (distance.Value / inPlane);
-            if (faceBrep.ClosestPoint(RhinoConvert.ToRhino(end)).DistanceTo(RhinoConvert.ToRhino(end)) > 10 * tolerance)
-                return Result<WallFace>.Failure(CutErrors.NotThroughWholeWall(index));
-            inner.Add(end);
+            var end = kink is null ? ToInnerSurface(tube, o, d) : ToKink(kink, o, d, tolerance);
+            if (end is null) return Result<WallFace>.Failure(CutErrors.RulingsDoNotCrossWall(index));
+            if (faceBrep.ClosestPoint(RhinoConvert.ToRhino(end.Value)).DistanceTo(RhinoConvert.ToRhino(end.Value)) > 10 * tolerance)
+                return Result<WallFace>.Failure(CutErrors.RulingsLeaveFace(index));
+            inner.Add(end.Value);
         }
         return Result<WallFace>.Success(WallFace.Ruled(new CorePolyline(outer), new CorePolyline(inner)));
+    }
+
+    private static CorePoint? ToInnerSurface(Tube tube, CorePoint origin, CoreVector direction)
+    {
+        var inPlane = direction.ProjectPerpendicularTo(tube.Frame.XAxis).Length / direction.Length;
+        var distance = inPlane > 1e-3 ? tube.Inner.DistanceAlongRay(origin, direction) : null;
+        return distance is null ? null : origin + direction.Unitize() * (distance.Value / inPlane);
+    }
+
+    /// <summary>Where the line from <paramref name="origin"/> along <paramref name="direction"/> meets the Wall Kink, or null.</summary>
+    private static CorePoint? ToKink(Curve kink, CorePoint origin, CoreVector direction, double tolerance)
+    {
+        var from = RhinoConvert.ToRhino(origin);
+        var line = new LineCurve(from, from + RhinoConvert.ToRhino(direction.Unitize()) * 1000);
+        if (!kink.ClosestPoints(line, out var onKink, out var onLine)) return null;
+        return onKink.DistanceTo(onLine) <= 10 * tolerance && onLine.DistanceTo(from) > tolerance ? RhinoConvert.ToCore(onKink) : null;
     }
 
     private static CorePolyline Sample(Curve curve)
