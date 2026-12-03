@@ -1,0 +1,174 @@
+using TubeCam.Core.Cuts;
+using TubeCam.Core.Geometry;
+using TubeCam.Core.Tests.Tubes;
+using TubeCam.Core.Tubes;
+
+namespace TubeCam.Core.Tests.Cuts;
+
+/// <summary>
+/// Wall Faces of synthetic Cuts in the top wall (z &gt; 0) of <see cref="TubeFixtures.Circular"/>: axis along world X
+/// from x = 100 to x = 400, outer radius 25, inner radius 20. Rims are computed exactly and sampled densely.
+/// </summary>
+public static class CutFixtures
+{
+    public const double OuterRadius = 25;
+    public const double InnerRadius = 20;
+    public const double StartFaceX = 100;
+
+    public static Tube Tube => TubeFixtures.Circular();
+
+    /// <summary>A side plane of a Cut Body: a point on it and its normal pointing away from the opening, into the Part.</summary>
+    public readonly record struct Side(Point Origin, Vector Normal);
+
+    public static Side SideAt(double x, double y, Vector normal) => new(new Point(x, y, 0), normal.Unitize());
+
+    /// <summary>A vertical cylindrical hole: one closed ruled Wall Face.</summary>
+    public static WallFace CylinderHole(double x, double radius, int samples = 256)
+    {
+        Point At(double rimRadius, double phi)
+        {
+            var y = radius * Math.Sin(phi);
+            return new Point(x + radius * Math.Cos(phi), y, Height(rimRadius, y));
+        }
+
+        var outer = Enumerable.Range(0, samples).Select(i => At(OuterRadius, 2 * Math.PI * i / samples)).ToList();
+        var inner = Enumerable.Range(0, samples).Select(i => At(InnerRadius, 2 * Math.PI * i / samples)).ToList();
+        outer.Add(outer[0]);
+        inner.Add(inner[0]);
+        return WallFace.Ruled(new Polyline(outer), new Polyline(inner));
+    }
+
+    /// <summary>
+    /// A vertical half cylinder around (x, 0) from angle <paramref name="from"/> to <paramref name="to"/>, as one
+    /// open ruled Wall Face (the round ends of a slot).
+    /// </summary>
+    public static WallFace HalfCylinder(double x, double radius, double from, double to, int samples = 128)
+    {
+        Point At(double rimRadius, double phi)
+        {
+            var y = radius * Math.Sin(phi);
+            return new Point(x + radius * Math.Cos(phi), y, Height(rimRadius, y));
+        }
+
+        var phis = Enumerable.Range(0, samples + 1).Select(i => from + (to - from) * i / samples).ToList();
+        return WallFace.Ruled(
+            new Polyline(phis.Select(p => At(OuterRadius, p))),
+            new Polyline(phis.Select(p => At(InnerRadius, p))));
+    }
+
+    /// <summary>
+    /// The planar Wall Faces of a convex window bounded by <paramref name="sides"/> in order around the opening.
+    /// With <paramref name="notch"/> the opening is open at the start end face (x = 100) between the last and
+    /// the first side instead of closed.
+    /// </summary>
+    public static WallFace[] PlanarWindow(IReadOnlyList<Side> sides, bool notch = false)
+    {
+        var endFace = new Side(new Point(StartFaceX, 0, 0), -Vector.XAxis);
+        var faces = new WallFace[sides.Count];
+        for (var i = 0; i < sides.Count; i++)
+        {
+            var before = i > 0 ? sides[i - 1] : notch ? endFace : sides[^1];
+            var after = i < sides.Count - 1 ? sides[i + 1] : notch ? endFace : sides[0];
+            faces[i] = PlanarFace(sides[i], before, after);
+        }
+        return faces;
+    }
+
+    /// <summary>A box window x 200..240, y −10..10: sides x = 200, y = 10, x = 240, y = −10.</summary>
+    public static WallFace[] BoxWindow() => PlanarWindow(
+    [
+        SideAt(200, 0, -Vector.XAxis),
+        SideAt(0, 10, Vector.YAxis),
+        SideAt(240, 0, Vector.XAxis),
+        SideAt(0, -10, -Vector.YAxis),
+    ]);
+
+    /// <summary>A notch from the start end face: sides y = 5, x = 150, y = −5.</summary>
+    public static WallFace[] BoxNotch() => PlanarWindow(
+    [
+        SideAt(0, 5, Vector.YAxis),
+        SideAt(150, 0, Vector.XAxis),
+        SideAt(0, -5, -Vector.YAxis),
+    ], notch: true);
+
+    /// <summary>A slot of width 12 from x = 230 to 270 with round ends: two planes and two half cylinders.</summary>
+    public static WallFace[] Slot(int arcSamples = 128)
+    {
+        var sides = PlanarWindow(
+        [
+            SideAt(0, 6, Vector.YAxis),
+            SideAt(270, 0, Vector.XAxis),
+            SideAt(0, -6, -Vector.YAxis),
+            SideAt(230, 0, -Vector.XAxis),
+        ]);
+        return
+        [
+            sides[0],
+            HalfCylinder(270, 6, Math.PI / 2, -Math.PI / 2, arcSamples),
+            sides[2],
+            HalfCylinder(230, 6, -Math.PI / 2, -3 * Math.PI / 2, arcSamples),
+        ];
+    }
+
+    public static WallFace Reversed(WallFace face) => face.IsPlanar
+        ? WallFace.Planar(Reverse(face.Outer), Reverse(face.Inner))
+        : WallFace.Ruled(Reverse(face.Outer), Reverse(face.Inner));
+
+    /// <summary>Wall Normal on the outer surface of the fixture Tube.</summary>
+    public static Vector WallNormalAt(Point p) => new Vector(0, p.Y, p.Z).Unitize();
+
+    public static double Height(double rimRadius, double y) => Math.Sqrt(rimRadius * rimRadius - y * y);
+
+    private static Polyline Reverse(Polyline p) => new(p.Points.Reverse());
+
+    private static WallFace PlanarFace(Side side, Side before, Side after)
+    {
+        var outer = Rim(side, before, after, OuterRadius, 200);
+        // A different count on the inner rim: planar faces need no synchronised samples.
+        var inner = Rim(side, before, after, InnerRadius, 170);
+        return WallFace.Planar(outer, inner);
+    }
+
+    private static Polyline Rim(Side side, Side before, Side after, double rimRadius, int samples)
+    {
+        var a = EdgeOnCylinder(side, before, rimRadius);
+        var b = EdgeOnCylinder(side, after, rimRadius);
+        var across = side.Normal.Cross(b - a).Unitize();
+        var points = new List<Point>();
+        for (var i = 0; i <= samples; i++)
+        {
+            var q = Point.Interpolate(a, b, (double)i / samples);
+            var outward = across.Dot(new Vector(0, q.Y, q.Z)) >= 0 ? across : -across;
+            points.Add(i == 0 ? a : i == samples ? b : OntoCylinder(q, outward, rimRadius));
+        }
+        return new Polyline(points);
+    }
+
+    /// <summary>Where the edge line shared by two side planes meets the cylinder of the given radius, on top.</summary>
+    private static Point EdgeOnCylinder(Side p, Side q, double rimRadius)
+    {
+        var direction = p.Normal.Cross(q.Normal);
+        var (n1, n2) = (p.Normal, q.Normal);
+        var (d1, d2) = (n1.Dot(p.Origin - Point.Origin), n2.Dot(q.Origin - Point.Origin));
+        var (n11, n22, n12) = (n1.Dot(n1), n2.Dot(n2), n1.Dot(n2));
+        var det = n11 * n22 - n12 * n12;
+        var onBoth = Point.Origin + n1 * ((d1 * n22 - d2 * n12) / det) + n2 * ((d2 * n11 - d1 * n12) / det);
+        var up = direction.Z >= 0 ? direction : -direction;
+        return OntoCylinder(onBoth, up, rimRadius);
+    }
+
+    /// <summary>The root of |(y, z)| = radius on the line through <paramref name="q"/> nearest along <paramref name="u"/>.</summary>
+    private static Point OntoCylinder(Point q, Vector u, double rimRadius)
+    {
+        var a = u.Y * u.Y + u.Z * u.Z;
+        var b = 2 * (q.Y * u.Y + q.Z * u.Z);
+        var c = q.Y * q.Y + q.Z * q.Z - rimRadius * rimRadius;
+        var root = Math.Sqrt(b * b - 4 * a * c);
+        var t1 = (-b + root) / (2 * a);
+        var t2 = (-b - root) / (2 * a);
+        // On top of the Tube: the root with the larger z.
+        var p1 = q + u * t1;
+        var p2 = q + u * t2;
+        return p1.Z >= p2.Z ? p1 : p2;
+    }
+}
