@@ -39,6 +39,10 @@ public class SwarfContourTests
         return result.Value;
     }
 
+    /// <summary>The entries in the material: the Pass, reached by the Approach's plunge, without Approach and Retract.</summary>
+    private static List<ToolpathEntry> PassEntries(Toolpath toolpath) =>
+        toolpath.Entries.Where(e => e.Motion is MotionType.Plunge or MotionType.Feed).ToList();
+
     /// <summary>A window whose four sides lean outward by a draft, so Rulings are not vertical.</summary>
     private static Side[] DraftedSides() =>
     [
@@ -48,27 +52,28 @@ public class SwarfContourTests
         SideAt(0, -10, new Vector(0, -1, -0.3)),
     ];
 
-    /// <summary>The chain parameter whose radius-offset Ruling ends nearest to <paramref name="tip"/>.</summary>
+    /// <summary>The chain parameter whose radius-offset Ruling passes nearest to <paramref name="tip"/>.</summary>
     private static (double T, double Distance) NearestOffsetRuling(CutChain chain, Point tip, double radius)
     {
         var best = (T: 0.0, Distance: double.PositiveInfinity);
         for (var k = 0; k <= 20000; k++)
         {
             var t = chain.Length * k / 20000;
-            var expected = chain.RulingAt(t).To - chain.NormalAt(t, 1) * radius;
-            var distance = expected.DistanceTo(tip);
+            var ruling = chain.RulingAt(t);
+            var offset = new Line(ruling.From - chain.NormalAt(t, 0) * radius, ruling.To - chain.NormalAt(t, 1) * radius);
+            var distance = offset.DistanceTo(tip);
             if (distance < best.Distance) best = (t, distance);
         }
         return best;
     }
 
     [Test]
-    public void Tip_lies_on_the_radius_offset_Ruling_at_full_depth_and_Z_runs_along_the_Ruling_into_the_material()
+    public void Tip_lies_on_the_radius_offset_Ruling_and_Z_runs_along_the_Ruling_into_the_material()
     {
         var cut = CutOf(DraftedPart, PlanarWindow(DraftedSides()));
         var chain = cut.Chain().Value;
 
-        var planes = Plan(cut).Entries.Select(e => e.Plane).ToList();
+        var planes = PassEntries(Plan(cut)).Select(e => e.Plane).ToList();
 
         Assert.Multiple(() =>
         {
@@ -91,7 +96,7 @@ public class SwarfContourTests
         var cut = CutOf(DraftedPart, PlanarWindow(sides));
         var chain = cut.Chain().Value;
 
-        var planes = Plan(cut).Entries.Select(e => e.Plane).ToList();
+        var planes = PassEntries(Plan(cut)).Select(e => e.Plane).ToList();
 
         Assert.Multiple(() =>
         {
@@ -122,26 +127,6 @@ public class SwarfContourTests
                 Assert.That(middle.DistanceTo(flat), Is.EqualTo(6 - Tool6.Radius).Within(1e-3), $"plane {i}");
                 Assert.That(plane.ZAxis.IsEqualTo(-Vector.ZAxis, 1e-9), Is.True, $"plane {i}");
             }
-        });
-    }
-
-    [Test]
-    public void One_full_depth_Pass_of_feed_moves_runs_once_around_a_closed_chain()
-    {
-        var cut = CutOf(BoxWindowPart, BoxWindow());
-
-        var toolpath = Plan(cut, Settings(feed: 900));
-
-        Assert.Multiple(() =>
-        {
-            Assert.That(toolpath.Entries.Select(e => e.Motion), Is.All.EqualTo(MotionType.Feed));
-            Assert.That(toolpath.Entries.Select(e => e.FeedRate), Is.All.EqualTo(900));
-            Assert.That(toolpath.Entries[0].Plane.Origin.IsEqualTo(toolpath.Entries[^1].Plane.Origin, 1e-9), Is.True);
-            // Seen from above, the tip winds exactly once around the window centre (220, 0).
-            var angles = toolpath.Entries.Select(e => Math.Atan2(e.Plane.Origin.Y, e.Plane.Origin.X - 220)).ToList();
-            var winding = angles.Zip(angles.Skip(1)).Sum(p => Math.IEEERemainder(p.Second - p.First, 2 * Math.PI));
-            Assert.That(Math.Abs(winding), Is.EqualTo(2 * Math.PI).Within(1e-9));
-            Assert.That(toolpath.Entries.Select(e => e.Plane.Origin.Z), Is.All.LessThan(InnerRadius + 1e-6));
         });
     }
 
@@ -199,6 +184,84 @@ public class SwarfContourTests
                 Assert.That(gouges.Any(g => Flat(g.Location).DistanceTo(corner) < Tool6.Diameter), Is.True, $"corner {corner}");
             foreach (var gouge in gouges)
                 Assert.That(corners.Min(c => Flat(gouge.Location).DistanceTo(c)), Is.LessThan(Tool6.Diameter), $"gouge at {gouge.Location}");
+        });
+    }
+
+    [Test]
+    public void The_Toolpath_starts_and_ends_on_the_Retract_Surface_with_Approach_and_Retract_along_the_tool_axis()
+    {
+        var toolpath = Plan(CutOf(DraftedPart, PlanarWindow(DraftedSides())));
+        var entries = toolpath.Entries;
+        var tube = toolpath.Cuts.Single().Tube;
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(entries.Take(3).Select(e => e.Motion), Is.EqualTo(new[] { MotionType.Rapid, MotionType.Rapid, MotionType.Plunge }));
+            Assert.That(entries.TakeLast(2).Select(e => e.Motion), Is.EqualTo(new[] { MotionType.Retract, MotionType.Rapid }));
+            Assert.That(entries.Skip(3).SkipLast(2).Select(e => e.Motion), Has.All.Matches<MotionType>(m => m is MotionType.Plunge or MotionType.Feed));
+            Assert.That(tube.Outer.SignedDistance(entries[0].Plane.Origin), Is.EqualTo(80).Within(1e-6));
+            Assert.That(tube.Outer.SignedDistance(entries[^1].Plane.Origin), Is.EqualTo(80).Within(1e-6));
+            var first = entries[2].Plane;
+            var last = entries[^3].Plane;
+            Assert.That((first.Origin - entries[0].Plane.Origin).Unitize().IsEqualTo(first.ZAxis, 1e-9), Is.True);
+            Assert.That((entries[^1].Plane.Origin - last.Origin).Unitize().IsEqualTo(-last.ZAxis, 1e-9), Is.True);
+        });
+    }
+
+    [Test]
+    public void Every_entry_carries_the_feed_rate_of_its_motion_type()
+    {
+        var settings = Settings(feed: 1000) with { Linking = new LinkingSettings { RapidFeedRate = 4000, RetractFeedRate = 700 } };
+
+        var toolpath = Plan(CutOf(BoxWindowPart, BoxWindow()), settings);
+
+        var expected = new Dictionary<MotionType, double>
+        {
+            [MotionType.Rapid] = 4000,
+            [MotionType.Plunge] = 500,
+            [MotionType.Feed] = 1000,
+            [MotionType.Retract] = 700,
+        };
+        Assert.That(toolpath.Entries.Select(e => e.FeedRate), Is.EqualTo(toolpath.Entries.Select(e => expected[e.Motion])));
+    }
+
+    [TestCase(20, 20)]
+    [TestCase(15, 20)]
+    public void A_Retract_Distance_not_larger_than_the_Safety_Distance_is_an_error(double retract, double safety)
+    {
+        var settings = Settings() with { Linking = new LinkingSettings { RetractDistance = retract, SafetyDistance = safety } };
+
+        var result = new SwarfContour { MaxDepthStep = 2 }.Plan(CutOf(BoxWindowPart, BoxWindow()), settings);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.HasValue, Is.False);
+            var error = result.Diagnostics.Single();
+            Assert.That(error.Severity, Is.EqualTo(Severity.Error));
+            Assert.That(error.Message, Does.Contain("Retract Distance").And.Contain("Safety Distance").And.Contain("larger"));
+        });
+    }
+
+    [TestCase("Safety Distance")]
+    [TestCase("Plunge Feed Rate")]
+    [TestCase("Retract Feed Rate")]
+    [TestCase("Rapid Feed Rate")]
+    public void Non_positive_linking_inputs_are_refused_naming_the_input(string input)
+    {
+        var linking = input switch
+        {
+            "Safety Distance" => new LinkingSettings { SafetyDistance = 0 },
+            "Plunge Feed Rate" => new LinkingSettings { PlungeFeedRate = 0 },
+            "Retract Feed Rate" => new LinkingSettings { RetractFeedRate = -1 },
+            _ => new LinkingSettings { RapidFeedRate = 0 },
+        };
+
+        var result = new SwarfContour { MaxDepthStep = 2 }.Plan(CutOf(BoxWindowPart, BoxWindow()), Settings() with { Linking = linking });
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.HasValue, Is.False);
+            Assert.That(result.Diagnostics.Single().Message, Does.StartWith(input));
         });
     }
 

@@ -66,6 +66,15 @@ public sealed class CutChain
         return face.NormalAt(k, along);
     }
 
+    /// <summary>The chain parameter of the point on the outer boundary closest to <paramref name="point"/>.</summary>
+    public double ClosestParameter(Point point)
+    {
+        var parameter = OuterBoundary.ClosestParameter(point);
+        var segment = Math.Min((int)Math.Floor(parameter), OuterBoundary.SegmentCount - 1);
+        var before = Enumerable.Range(0, segment).Sum(i => OuterBoundary.Segment(i).Length);
+        return Math.Min(before + (parameter - segment) * OuterBoundary.Segment(segment).Length, Length);
+    }
+
     /// <summary>The Wall Face index at <paramref name="t"/>; at a Corner, the face after it.</summary>
     public int FaceAt(double t) => Locate(t).Face.Index;
 

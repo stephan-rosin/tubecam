@@ -72,6 +72,23 @@ public class ThinningTests
         Assert.That(Neighbours(thinned).Min(n => n.A.Tip.DistanceTo(n.B.Tip)), Is.GreaterThanOrEqualTo(Defaults.MinPointSpacing - 1e-9));
     }
 
+    [TestCase(0.5)]
+    [TestCase(1.3)]
+    [TestCase(2.2)]
+    [TestCase(2.9)]
+    public void The_last_pose_keeps_Min_Point_Spacing_on_an_arc_too_tight_for_the_Chord_Tolerance(double angle)
+    {
+        // On a 3 mm radius a 1 mm chord deviates about 0.04 mm and a 1.5 mm chord 0.1 mm.
+        var count = (int)Math.Ceiling(angle * 3 / 0.01);
+        var arc = Enumerable.Range(0, count + 1)
+            .Select(i => new ToolPose(new Point(3 * Math.Cos(angle * i / count), 3 * Math.Sin(angle * i / count), 0), -Vector.ZAxis))
+            .ToList();
+
+        var thinned = Defaults.Thin(arc);
+
+        Assert.That(Neighbours(thinned).Min(n => n.A.Tip.DistanceTo(n.B.Tip)), Is.GreaterThanOrEqualTo(Defaults.MinPointSpacing - 1e-9));
+    }
+
     [Test]
     public void Tool_axis_step_stays_within_Max_Angle_Step_and_forces_points_closer_than_Min_Point_Spacing()
     {

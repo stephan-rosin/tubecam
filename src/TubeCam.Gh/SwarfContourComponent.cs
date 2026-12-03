@@ -1,4 +1,5 @@
 using Grasshopper.Kernel;
+using Grasshopper.Kernel.Parameters;
 using Rhino.Geometry;
 using TubeCam.Core.Strategies;
 using TubeCam.Core.Toolpaths;
@@ -13,6 +14,14 @@ public sealed class SwarfContourComponent : OperationComponent
     private const string ChordTolerance = "Chord Tolerance";
     private const string MaxAngleStep = "Max Angle Step";
     private const string MinPointSpacing = "Min Point Spacing";
+    private const string RetractDistance = "Retract Distance";
+    private const string SafetyDistance = "Safety Distance";
+    private const string PlungeFeedRate = "Plunge Feed Rate";
+    private const string RetractFeedRate = "Retract Feed Rate";
+    private const string RapidFeedRate = "Rapid Feed Rate";
+    private const string RampAngle = "Ramp Angle";
+    private const string MillingDirection = "Milling Direction";
+    private const string StartPoint = "Start Point";
     private const string GougeTolerance = "Gouge Tolerance";
 
     private static readonly OptionalInput[] Optionals =
@@ -25,6 +34,28 @@ public sealed class SwarfContourComponent : OperationComponent
             "Largest tool-axis change between neighbouring Toolpath Planes in degrees; default 2"),
         OptionalInput.Number(MinPointSpacing, "PS",
             "Smallest distance between Toolpath Planes in mm unless the axis step forces one; default 1.0, at least 0.5"),
+        OptionalInput.Number(RetractDistance, "RD",
+            "Distance of the Retract Surface from the Tube's outer surface along the Wall Normal in mm; default 80"),
+        OptionalInput.Number(SafetyDistance, "SD",
+            "Distance before the material, along the tool axis, where rapid switches to plunge or retract feed in mm; " +
+            "default 20, must be smaller than Retract Distance"),
+        OptionalInput.Number(PlungeFeedRate, "PF", "Feed rate into the material in mm/min; default 50 % of Feed Rate"),
+        OptionalInput.Number(RetractFeedRate, "RF", "Feed rate out of the material in mm/min; default Feed Rate"),
+        OptionalInput.Number(RapidFeedRate, "QF", "Feed rate of rapid moves in mm/min; default 5000"),
+        OptionalInput.Number(RampAngle, "RA",
+            "Angle in degrees at which the tool descends along its path to the next Pass; 90 plunges straight; default 3"),
+        new OptionalInput(MillingDirection, "MD",
+            "0 = Climb (default), 1 = Conventional, for a spindle turning clockwise seen from the spindle (M3)",
+            () =>
+            {
+                var param = new Param_Integer();
+                param.AddNamedValue("Climb", 0);
+                param.AddNamedValue("Conventional", 1);
+                return param;
+            }),
+        new OptionalInput(StartPoint, "SP",
+            "Where a closed chain starts: the closest point on its outer boundary; default the middle of the longest Wall Face",
+            () => new Param_Point()),
         OptionalInput.Number(GougeTolerance, "GT",
             "Depth in mm the tool may enter the Part before it counts as a Gouge; default 0.05"),
     ];
@@ -83,6 +114,7 @@ public sealed class SwarfContourComponent : OperationComponent
             Optional(da, MinPointSpacing, defaults.MinPointSpacing));
         if (!TryGetValue(density, out var pointDensity)) return;
 
+        var linking = new LinkingSettings();
         var settings = new OperationSettings
         {
             Tool = tool.Value,
@@ -92,10 +124,38 @@ public sealed class SwarfContourComponent : OperationComponent
             RollOffset = Optional(da, RollOffset, 0.0) * Math.PI / 180,
             Density = pointDensity,
             GougeTolerance = Optional(da, GougeTolerance, 0.05),
+            Linking = new LinkingSettings
+            {
+                RetractDistance = Optional(da, RetractDistance, linking.RetractDistance),
+                SafetyDistance = Optional(da, SafetyDistance, linking.SafetyDistance),
+                PlungeFeedRate = OptionalOrNull(da, PlungeFeedRate),
+                RetractFeedRate = OptionalOrNull(da, RetractFeedRate),
+                RapidFeedRate = Optional(da, RapidFeedRate, linking.RapidFeedRate),
+                RampAngle = Optional(da, RampAngle, linking.RampAngle * 180 / Math.PI) * Math.PI / 180,
+            },
         };
-        var strategy = new SwarfContour { MaxDepthStep = maxDepthStep };
+        var direction = Optional(da, MillingDirection, 0);
+        if (direction is not (0 or 1))
+        {
+            AddRuntimeMessage(GH_RuntimeMessageLevel.Error, "Milling Direction must be 0 (Climb) or 1 (Conventional).");
+            return;
+        }
+        var startPoint = Optional(da, StartPoint, Point3d.Unset);
+        var strategy = new SwarfContour
+        {
+            MaxDepthStep = maxDepthStep,
+            MillingDirection = direction == 0 ? TubeCam.Core.Strategies.MillingDirection.Climb : TubeCam.Core.Strategies.MillingDirection.Conventional,
+            StartPoint = startPoint.IsValid ? RhinoConvert.ToCore(startPoint) : null,
+        };
         if (!TryGetValue(strategy.Plan(cut.Value, settings), out var toolpath)) return;
         da.SetData(0, new ToolpathGoo(toolpath));
         da.SetDataList(1, toolpath.Gouges.Select(g => new GougeGoo(g)));
+    }
+
+    /// <summary>Null when the input is absent or empty, so the default can depend on other inputs.</summary>
+    private double? OptionalOrNull(IGH_DataAccess da, string name)
+    {
+        var value = Optional(da, name, double.NaN);
+        return double.IsNaN(value) ? null : value;
     }
 }

@@ -130,6 +130,19 @@ public sealed class Part
         return found;
     }
 
+    /// <summary>
+    /// The penetration if it exceeds <paramref name="threshold"/>, else null. Faster than
+    /// <see cref="Penetration"/> because nothing at or below the threshold is resolved.
+    /// </summary>
+    internal PartPenetration? PenetrationAbove(Point tip, Vector axis, double radius, double length, double threshold)
+    {
+        var cylinder = new ToolCylinder(tip, axis, radius, length);
+        if (Deepest(cylinder, threshold) is { } found) return found;
+        return threshold < cylinder.MaxDepth && _contains(cylinder.Core)
+            ? new PartPenetration(cylinder.MaxDepth, cylinder.Core)
+            : null;
+    }
+
     /// <summary>The deepest surface point, searched best first through the bounding-volume tree.</summary>
     private PartPenetration? Deepest(ToolCylinder cylinder, double floor)
     {

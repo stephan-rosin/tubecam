@@ -51,9 +51,12 @@ public sealed record PointDensity
     /// Min Point Spacing to the last kept one is dropped unless the axis step forces it; Min Point Spacing wins over
     /// Chord Tolerance where a curve is too tight for both.
     /// </summary>
-    public IReadOnlyList<ToolPose> Thin(IReadOnlyList<ToolPose> poses)
+    public IReadOnlyList<ToolPose> Thin(IReadOnlyList<ToolPose> poses) => ThinIndices(poses).Select(i => poses[i]).ToArray();
+
+    /// <summary>The indices of the poses <see cref="Thin"/> keeps, in order.</summary>
+    public IReadOnlyList<int> ThinIndices(IReadOnlyList<ToolPose> poses)
     {
-        if (poses.Count <= 2) return poses.ToArray();
+        if (poses.Count <= 2) return Enumerable.Range(0, poses.Count).ToArray();
         var kept = new List<int> { 0 };
         var a = 0;
         while (a < poses.Count - 1)
@@ -64,12 +67,13 @@ public sealed record PointDensity
 
         if (kept.Count > 2 && poses[kept[^2]].Tip.DistanceTo(poses[kept[^1]].Tip) < MinPointSpacing)
             MovePenultimate(poses, kept);
-        return kept.Select(i => poses[i]).ToArray();
+        return kept;
     }
 
     /// <summary>
     /// The last pose must stay, so a kept pose too close before it is dropped, or moved back to where both
-    /// neighbouring moves keep all limits. Where neither works it stays.
+    /// neighbouring moves keep all limits. Where neither works, Min Point Spacing wins over Chord Tolerance unless the
+    /// axis step forbids dropping it.
     /// </summary>
     private void MovePenultimate(IReadOnlyList<ToolPose> poses, List<int> kept)
     {
@@ -89,6 +93,7 @@ public sealed record PointDensity
                 return;
             }
         }
+        if (AxisWithinStep(poses, before, last)) kept.RemoveAt(kept.Count - 2);
     }
 
     private bool Fits(IReadOnlyList<ToolPose> poses, int a, int b) =>

@@ -15,9 +15,6 @@ public static class GougeCheck
     /// </summary>
     private const double SweepDip = 0.01;
 
-    /// <summary>A Gouge needs positive penetration, so clearances need not be measured far; a near limit keeps it fast.</summary>
-    private const double ClearanceOfInterest = 0.1;
-
     /// <summary>
     /// One Gouge per Toolpath Plane where the deepest penetration of the plane or of the move into it from the plane
     /// before exceeds <paramref name="gougeTolerance"/>, in plane order.
@@ -28,22 +25,22 @@ public static class GougeCheck
         var gouges = new Gouge?[planes.Count];
         Parallel.For(0, planes.Count, i =>
         {
-            var deepest = Test(part, tool, planes[i].Origin, planes[i].ZAxis);
+            // Only depths beyond the tolerance matter, and beyond the deepest found so far for this plane.
+            var deepest = Test(part, tool, planes[i].Origin, planes[i].ZAxis, gougeTolerance);
             if (i > 0)
             {
                 foreach (var (tip, axis) in Between(planes[i - 1], planes[i], tool.StickOut, spacing))
                 {
-                    var found = Test(part, tool, tip, axis);
-                    if (found.Depth > deepest.Depth) deepest = found;
+                    if (Test(part, tool, tip, axis, deepest?.Depth ?? gougeTolerance) is { } found) deepest = found;
                 }
             }
-            if (deepest.Depth > gougeTolerance) gouges[i] = new Gouge(i, deepest.Depth, deepest.Location);
+            if (deepest is { } d) gouges[i] = new Gouge(i, d.Depth, d.Location);
         });
         return gouges.OfType<Gouge>().ToList();
     }
 
-    private static PartPenetration Test(Part part, Tool tool, Point tip, Vector axis) =>
-        part.Penetration(tip, axis, tool.Radius, tool.StickOut, ClearanceOfInterest);
+    private static PartPenetration? Test(Part part, Tool tool, Point tip, Vector axis, double threshold) =>
+        part.PenetrationAbove(tip, axis, tool.Radius, tool.StickOut, threshold);
 
     /// <summary>
     /// Poses strictly between two planes, evenly spaced so neither the tip nor the far end of the tool moves more
