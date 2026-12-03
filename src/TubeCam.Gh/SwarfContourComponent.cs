@@ -23,6 +23,11 @@ public sealed class SwarfContourComponent : OperationComponent
     private const string MillingDirection = "Milling Direction";
     private const string StartPoint = "Start Point";
     private const string GougeTolerance = "Gouge Tolerance";
+    private const string FinishingPass = "Finishing Pass";
+    private const string WallAllowance = "Wall Allowance";
+    private const string Overrun = "Overrun";
+    private const string FinishingFeedRate = "Finishing Feed Rate";
+    private const string LeadLength = "Lead Length";
 
     private static readonly OptionalInput[] Optionals =
     [
@@ -58,6 +63,17 @@ public sealed class SwarfContourComponent : OperationComponent
             () => new Param_Point()),
         OptionalInput.Number(GougeTolerance, "GT",
             "Depth in mm the tool may enter the Part before it counts as a Gouge; default 0.05"),
+        new OptionalInput(FinishingPass, "FP",
+            "Whether a Finishing Pass cuts the full depth plus Overrun in one run after roughing; default true",
+            () => new Param_Boolean()),
+        OptionalInput.Number(WallAllowance, "WA",
+            "Material the roughing Passes leave on the Wall Faces in mm; default 0.2, 0 without Finishing Pass"),
+        OptionalInput.Number(Overrun, "OV",
+            "How far the tip passes the inner boundary along the extended Ruling on the last Pass in mm; default 1"),
+        OptionalInput.Number(FinishingFeedRate, "FF",
+            "Feed rate of the Finishing Pass with its Lead In/Out and overlap in mm/min; default Feed Rate"),
+        OptionalInput.Number(LeadLength, "LL",
+            "Tip travel over which the Finishing Pass blends onto and off the Wall Faces in mm; default tool diameter"),
     ];
 
     public SwarfContourComponent()
@@ -132,6 +148,7 @@ public sealed class SwarfContourComponent : OperationComponent
                 RetractFeedRate = OptionalOrNull(da, RetractFeedRate),
                 RapidFeedRate = Optional(da, RapidFeedRate, linking.RapidFeedRate),
                 RampAngle = Optional(da, RampAngle, linking.RampAngle * 180 / Math.PI) * Math.PI / 180,
+                LeadLength = OptionalOrNull(da, LeadLength),
             },
         };
         var direction = Optional(da, MillingDirection, 0);
@@ -146,6 +163,13 @@ public sealed class SwarfContourComponent : OperationComponent
             MaxDepthStep = maxDepthStep,
             MillingDirection = direction == 0 ? TubeCam.Core.Strategies.MillingDirection.Climb : TubeCam.Core.Strategies.MillingDirection.Conventional,
             StartPoint = startPoint.IsValid ? RhinoConvert.ToCore(startPoint) : null,
+        };
+        strategy = strategy with
+        {
+            FinishingPass = Optional(da, FinishingPass, strategy.FinishingPass),
+            WallAllowance = Optional(da, WallAllowance, strategy.WallAllowance),
+            Overrun = Optional(da, Overrun, strategy.Overrun),
+            FinishingFeedRate = OptionalOrNull(da, FinishingFeedRate),
         };
         if (!TryGetValue(strategy.Plan(cut.Value, settings), out var toolpath)) return;
         da.SetData(0, new ToolpathGoo(toolpath));

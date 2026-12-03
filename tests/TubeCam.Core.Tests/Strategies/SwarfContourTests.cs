@@ -34,7 +34,7 @@ public class SwarfContourTests
 
     private static Toolpath Plan(Cut cut, OperationSettings? settings = null)
     {
-        var result = new SwarfContour { MaxDepthStep = 2 }.Plan(cut, settings ?? Settings());
+        var result = new SwarfContour { MaxDepthStep = 2, FinishingPass = false, Overrun = 0 }.Plan(cut, settings ?? Settings());
         Assert.That(result.HasValue, Is.True, string.Join("; ", result.Diagnostics.Select(d => d.Message)));
         return result.Value;
     }
