@@ -1,6 +1,7 @@
 using TubeCam.Core.Cuts;
 using TubeCam.Core.Diagnostics;
 using TubeCam.Core.Geometry;
+using TubeCam.Core.Parts;
 using TubeCam.Core.Toolpaths;
 
 namespace TubeCam.Core.Strategies;
@@ -26,6 +27,8 @@ public sealed record SwarfContour : IStrategy
         if (!(MaxDepthStep > 0)) errors.Insert(0, ToolpathErrors.NotPositive("Max Depth Step", MaxDepthStep));
         if (errors.Count > 0) return Result<Toolpath>.Failure(errors);
 
+        if (cut.Part is not { } part) return Result<Toolpath>.Failure(ToolpathErrors.NoPart);
+
         var chainResult = cut.Chain();
         if (!chainResult.HasValue) return Result<Toolpath>.Failure(chainResult.Diagnostics);
         var chain = chainResult.Value;
@@ -35,7 +38,10 @@ public sealed record SwarfContour : IStrategy
         if (chain.IsClosed) poses.Add(poses[0]);
         var planes = settings.PlaneBuilder.Build(settings.Density.Thin(poses));
         var entries = planes.Select(p => new ToolpathEntry(p, MotionType.Feed, settings.FeedRate));
-        return Result<Toolpath>.Success(new Toolpath(entries, settings, [cut]), chainResult.Diagnostics);
+        var gouges = GougeCheck.Find(planes, part, settings.Tool, settings.GougeTolerance);
+        var diagnostics = chainResult.Diagnostics.ToList();
+        if (gouges.Count > 0) diagnostics.Add(ToolpathErrors.Gouges(gouges));
+        return Result<Toolpath>.Success(new Toolpath(entries, settings, [cut], gouges), diagnostics);
     }
 
     /// <summary>

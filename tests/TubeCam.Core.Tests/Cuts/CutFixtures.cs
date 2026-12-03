@@ -1,5 +1,7 @@
 using TubeCam.Core.Cuts;
 using TubeCam.Core.Geometry;
+using TubeCam.Core.Parts;
+using TubeCam.Core.Tests.Parts;
 using TubeCam.Core.Tests.Tubes;
 using TubeCam.Core.Tubes;
 
@@ -108,6 +110,48 @@ public static class CutFixtures
             sides[2],
             HalfCylinder(230, 6, -Math.PI / 2, -3 * Math.PI / 2, arcSamples),
         ];
+    }
+
+    /// <summary>The Cut Body of <see cref="BoxWindow"/>, from inside the bore to above the Tube.</summary>
+    public static TriangleMesh BoxWindowBody() => MeshFixtures.Box(200, 240, -10, 10, 10, 30);
+
+    /// <summary>The Cut Body of <see cref="Slot"/>: a stadium prism, its arcs sampled on the exact circles.</summary>
+    public static TriangleMesh SlotBody(int arcSamples = 128)
+    {
+        var loop = new List<(double X, double Y)>();
+        for (var i = 0; i <= arcSamples; i++)
+        {
+            var phi = Math.PI / 2 - Math.PI * i / arcSamples;
+            loop.Add((270 + 6 * Math.Cos(phi), 6 * Math.Sin(phi)));
+        }
+        for (var i = 0; i <= arcSamples; i++)
+        {
+            var phi = -Math.PI / 2 - Math.PI * i / arcSamples;
+            loop.Add((230 + 6 * Math.Cos(phi), 6 * Math.Sin(phi)));
+        }
+        return MeshFixtures.Prism(
+            loop.Select(p => new Point(p.X, p.Y, 10)).ToList(),
+            loop.Select(p => new Point(p.X, p.Y, 30)).ToList());
+    }
+
+    /// <summary>The Cut Body of a closed <see cref="PlanarWindow"/>: the prism bounded by its side planes.</summary>
+    public static TriangleMesh WindowBody(IReadOnlyList<Side> sides)
+    {
+        List<Point> LoopAt(double z) => sides.Select((side, i) => CornerAt(side, sides[(i + 1) % sides.Count], z)).ToList();
+        return MeshFixtures.Prism(LoopAt(10), LoopAt(30));
+    }
+
+    /// <summary>The Part of the fixture Tube minus <paramref name="bodies"/>, composed in the core.</summary>
+    public static Part PartOf(params TriangleMesh[] bodies) => Part.Compose(Tube, bodies);
+
+    /// <summary>Where the edge of two side planes passes the height <paramref name="z"/>.</summary>
+    private static Point CornerAt(Side p, Side q, double z)
+    {
+        // n·(x, y) = n·origin − n.z·z for both planes.
+        var (a1, b1, c1) = (p.Normal.X, p.Normal.Y, p.Normal.Dot(p.Origin - Point.Origin) - p.Normal.Z * z);
+        var (a2, b2, c2) = (q.Normal.X, q.Normal.Y, q.Normal.Dot(q.Origin - Point.Origin) - q.Normal.Z * z);
+        var det = a1 * b2 - a2 * b1;
+        return new Point((c1 * b2 - c2 * b1) / det, (a1 * c2 - a2 * c1) / det, z);
     }
 
     public static WallFace Reversed(WallFace face) => face.IsPlanar

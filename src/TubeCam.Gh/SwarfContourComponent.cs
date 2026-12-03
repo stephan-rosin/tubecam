@@ -13,6 +13,7 @@ public sealed class SwarfContourComponent : OperationComponent
     private const string ChordTolerance = "Chord Tolerance";
     private const string MaxAngleStep = "Max Angle Step";
     private const string MinPointSpacing = "Min Point Spacing";
+    private const string GougeTolerance = "Gouge Tolerance";
 
     private static readonly OptionalInput[] Optionals =
     [
@@ -24,6 +25,8 @@ public sealed class SwarfContourComponent : OperationComponent
             "Largest tool-axis change between neighbouring Toolpath Planes in degrees; default 2"),
         OptionalInput.Number(MinPointSpacing, "PS",
             "Smallest distance between Toolpath Planes in mm unless the axis step forces one; default 1.0, at least 0.5"),
+        OptionalInput.Number(GougeTolerance, "GT",
+            "Depth in mm the tool may enter the Part before it counts as a Gouge; default 0.05"),
     ];
 
     public SwarfContourComponent()
@@ -56,6 +59,8 @@ public sealed class SwarfContourComponent : OperationComponent
     protected override void RegisterOutputParams(GH_OutputParamManager pManager)
     {
         pManager.AddParameter(new ToolpathParameter(), "Toolpath", "TP", "The Toolpath of this Operation", GH_ParamAccess.item);
+        pManager.AddParameter(new GougeParameter(), "Gouges", "G",
+            "Every Toolpath Plane where the tool enters the Part deeper than the Gouge Tolerance", GH_ParamAccess.list);
     }
 
     protected override void Solve(IGH_DataAccess da)
@@ -86,8 +91,11 @@ public sealed class SwarfContourComponent : OperationComponent
             RobotPosition = RhinoConvert.ToCore(robot),
             RollOffset = Optional(da, RollOffset, 0.0) * Math.PI / 180,
             Density = pointDensity,
+            GougeTolerance = Optional(da, GougeTolerance, 0.05),
         };
         var strategy = new SwarfContour { MaxDepthStep = maxDepthStep };
-        if (TryGetValue(strategy.Plan(cut.Value, settings), out var toolpath)) da.SetData(0, new ToolpathGoo(toolpath));
+        if (!TryGetValue(strategy.Plan(cut.Value, settings), out var toolpath)) return;
+        da.SetData(0, new ToolpathGoo(toolpath));
+        da.SetDataList(1, toolpath.Gouges.Select(g => new GougeGoo(g)));
     }
 }

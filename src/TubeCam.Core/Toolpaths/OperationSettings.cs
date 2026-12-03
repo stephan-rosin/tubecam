@@ -37,6 +37,7 @@ public sealed record OperationSettings
         var errors = new List<Diagnostic>();
         if (!(SpindleSpeed > 0)) errors.Add(ToolpathErrors.NotPositive("Spindle Speed", SpindleSpeed));
         if (!(FeedRate > 0)) errors.Add(ToolpathErrors.NotPositive("Feed Rate", FeedRate));
+        if (!(GougeTolerance > 0)) errors.Add(ToolpathErrors.NotPositive("Gouge Tolerance", GougeTolerance));
         return errors;
     }
 }

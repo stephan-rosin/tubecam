@@ -12,8 +12,8 @@ public sealed class CutComponent : TubeCamComponent
 
     public CutComponent()
         : base("Cut", "Cut",
-            "Detects the Wall Faces of each Cut Body in the Tube and gives one Cut per Cut Body. " +
-            "Previews the index of every Wall Face.",
+            "Detects the Wall Faces of each Cut Body in the Tube and gives one Cut per Cut Body, and builds the " +
+            "Part every Toolpath is checked against. Previews the index of every Wall Face.",
             "Setup")
     {
     }
@@ -34,6 +34,8 @@ public sealed class CutComponent : TubeCamComponent
     protected override void RegisterOutputParams(GH_OutputParamManager pManager)
     {
         pManager.AddParameter(new CutParameter(), "Cuts", "C", "One Cut per Cut Body, in input order", GH_ParamAccess.list);
+        pManager.AddMeshParameter("Part", "P",
+            "The Part: the Tube minus all Cut Bodies, as meshed for the Gouge check", GH_ParamAccess.item);
     }
 
     protected override void BeforeSolveInstance()
@@ -50,12 +52,15 @@ public sealed class CutComponent : TubeCamComponent
         if (!da.GetDataList(1, bodies)) return;
 
         var tolerance = RhinoDoc.ActiveDoc?.ModelAbsoluteTolerance ?? 0.001;
-        if (!TryGetValue(CutDetection.Detect(tube.Value, bodies, tolerance), out var cuts)) return;
+        if (!TryGetValue(CutDetection.Detect(tube.Value, bodies, tolerance), out var detected)) return;
+        if (!TryGetValue(PartBuilder.Build(tube.Value, bodies.OfType<Brep>().ToList(), tolerance), out var part)) return;
+        var cuts = detected.Select(c => c.WithPart(part.Part)).ToList();
 
         foreach (var cut in cuts)
             for (var i = 0; i < cut.WallFaces.Count; i++)
                 _labels.Add((RhinoConvert.ToRhino(cut.WallFaceCenter(i)), i.ToString()));
         da.SetDataList(0, cuts.Select(c => new CutGoo(c)));
+        if (part.Mesh is not null) da.SetData(1, part.Mesh);
     }
 
     public override BoundingBox ClippingBox
