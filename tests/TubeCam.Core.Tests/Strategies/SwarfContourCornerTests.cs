@@ -15,6 +15,9 @@ public class SwarfContourCornerTests
     private static readonly Tool Tool6 = Tool.Create(6, 20).Value;
 
     private static readonly Lazy<Part> BoxWindowPart = new(() => PartOf(BoxWindowBody()));
+    private static readonly Lazy<Part> LWindowPart = new(() => PartOf(LWindowBody()));
+    private static readonly Lazy<Part> RoundedWindowPart = new(() => PartOf(RoundedWindowBody(2)));
+    private static readonly Lazy<Part> SlotPart = new(() => PartOf(SlotBody()));
 
     private static OperationSettings Settings(Tool? tool = null) => new()
     {
@@ -72,6 +75,68 @@ public class SwarfContourCornerTests
                 Assert.That(warning.Message, Does.Contain("radius 0 mm").And.Contain("3 mm").And.Contain("Wall Faces"));
                 Assert.That(cornerAxes.Min(c => Flat(warning.Location!.Value).DistanceTo(c)), Is.LessThan(5));
             }
+        });
+    }
+
+    [Test]
+    public void At_an_outer_Corner_the_tool_rolls_about_the_Corner_edge_with_the_axis_within_Max_Angle_Step()
+    {
+        var result = Plan(CutOf(LWindowPart, PlanarWindow(LWindowSides())));
+
+        Assert.That(result.HasValue, Is.True, string.Join("; ", result.Diagnostics.Select(d => d.Message)));
+        var toolpath = result.Value;
+        var planes = toolpath.Entries.Select(e => e.Plane).ToList();
+        var corner = new Point(220, 0, 0);
+        // On the arc between the offsets of the faces y = 0 and x = 220. Roughing Passes roll at the tool radius plus
+        // Wall Allowance, the Finishing Pass at the tool radius, each lifted by about the Chord Tolerance so that
+        // thinned chords stay out of the Corner.
+        var onArc = PassPlanes(toolpath)
+            .Where(p => Flat(p.Origin).DistanceTo(corner) < 4 && p.Origin.X < 220 - 1e-6 && p.Origin.Y < -1e-6)
+            .ToList();
+        Assert.Multiple(() =>
+        {
+            Assert.That(toolpath.Gouges, Is.Empty);
+            Assert.That(result.Diagnostics.Where(d => d.Message.Contains("Corner between Wall Faces 2 and 3")), Is.Empty);
+            foreach (var plane in onArc)
+                Assert.That(Flat(plane.Origin).DistanceTo(corner), Is.InRange(3.05 - 1e-9, 3.06).Or.InRange(3.25 - 1e-9, 3.26), $"{plane.Origin}");
+            Assert.That(onArc, Has.Count.GreaterThanOrEqualTo(4), "the axis sweeps from one face's Ruling to the next");
+            foreach (var (a, b) in planes.Zip(planes.Skip(1)))
+                Assert.That(a.ZAxis.AngleTo(b.ZAxis), Is.LessThanOrEqualTo(PointDensity.Default.MaxAngleStep + 1e-12));
+        });
+    }
+
+    [Test]
+    public void A_rounded_inner_Corner_below_the_tool_radius_warns_with_its_radius_and_leaves_no_Gouge()
+    {
+        var result = Plan(CutOf(RoundedWindowPart, RoundedWindow(2)));
+
+        Assert.That(result.HasValue, Is.True, string.Join("; ", result.Diagnostics.Select(d => d.Message)));
+        var warnings = result.Diagnostics.Where(d => d.Message.Contains("Corner")).ToList();
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.Value.Gouges, Is.Empty);
+            Assert.That(warnings, Has.Count.EqualTo(4));
+            foreach (var warning in warnings)
+                Assert.That(warning.Message, Does.Contain("radius 2 mm").And.Contain("at least 3 mm"));
+            // The tool stops where it touches both straight faces, 3 mm inside each.
+            foreach (var plane in PassPlanes(result.Value))
+            {
+                Assert.That(plane.Origin.X, Is.InRange(203 - 1e-6, 237 + 1e-6));
+                Assert.That(plane.Origin.Y, Is.InRange(-7 - 1e-6, 7 + 1e-6));
+            }
+        });
+    }
+
+    [Test]
+    public void Tangent_Corners_and_round_ends_at_least_the_tool_radius_need_nothing()
+    {
+        var result = Plan(CutOf(SlotPart, Slot()));
+
+        Assert.That(result.HasValue, Is.True);
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.Diagnostics, Is.Empty);
+            Assert.That(result.Value.Gouges, Is.Empty);
         });
     }
 }

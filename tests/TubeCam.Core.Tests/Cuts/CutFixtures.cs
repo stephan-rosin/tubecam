@@ -112,6 +112,91 @@ public static class CutFixtures
         ];
     }
 
+    /// <summary>
+    /// An L-shaped window: the box x 200..240, y −10..10 without the quarter x 220..240, y 0..10, whose Part corner
+    /// at (220, 0) projects into the opening (an outer Corner between the faces y = 0 and x = 220).
+    /// </summary>
+    public static Side[] LWindowSides() =>
+    [
+        SideAt(0, -10, -Vector.YAxis),
+        SideAt(240, 0, Vector.XAxis),
+        SideAt(0, 0, Vector.YAxis),
+        SideAt(220, 0, Vector.XAxis),
+        SideAt(0, 10, Vector.YAxis),
+        SideAt(200, 0, -Vector.XAxis),
+    ];
+
+    /// <summary>The Cut Body of the L-shaped window; its caps fan out from the corner (220, 0), which sees all of it.</summary>
+    public static TriangleMesh LWindowBody()
+    {
+        var sides = LWindowSides();
+        List<Point> LoopAt(double z)
+        {
+            var loop = sides.Select((side, i) => CornerAt(side, sides[(i + 1) % sides.Length], z)).ToList();
+            return loop.Skip(2).Concat(loop.Take(2)).ToList();
+        }
+        return MeshFixtures.Prism(LoopAt(10), LoopAt(30));
+    }
+
+    /// <summary>
+    /// A window x 200..240, y −10..10 whose four Corners are rounded with <paramref name="cornerRadius"/>: four
+    /// planar faces and four quarter cylinders between tangent Corners.
+    /// </summary>
+    public static WallFace[] RoundedWindow(double cornerRadius, int arcSamples = 64)
+    {
+        var r = cornerRadius;
+        WallFace Straight(Point a, Point b)
+        {
+            var samples = Enumerable.Range(0, 201).Select(i => Point.Interpolate(a, b, i / 200.0)).ToList();
+            return WallFace.Planar(
+                new Polyline(samples.Select(p => p with { Z = Height(OuterRadius, p.Y) })),
+                new Polyline(samples.Select(p => p with { Z = Height(InnerRadius, p.Y) })));
+        }
+
+        return
+        [
+            Straight(new Point(200 + r, -10, 0), new Point(240 - r, -10, 0)),
+            CylinderArc(240 - r, -10 + r, r, -Math.PI / 2, 0, arcSamples),
+            Straight(new Point(240, -10 + r, 0), new Point(240, 10 - r, 0)),
+            CylinderArc(240 - r, 10 - r, r, 0, Math.PI / 2, arcSamples),
+            Straight(new Point(240 - r, 10, 0), new Point(200 + r, 10, 0)),
+            CylinderArc(200 + r, 10 - r, r, Math.PI / 2, Math.PI, arcSamples),
+            Straight(new Point(200, 10 - r, 0), new Point(200, -10 + r, 0)),
+            CylinderArc(200 + r, -10 + r, r, Math.PI, 1.5 * Math.PI, arcSamples),
+        ];
+    }
+
+    /// <summary>The Cut Body of <see cref="RoundedWindow"/>.</summary>
+    public static TriangleMesh RoundedWindowBody(double cornerRadius, int arcSamples = 64)
+    {
+        var r = cornerRadius;
+        var loop = new List<(double X, double Y)>();
+        foreach (var (cx, cy, from) in new[] { (240 - r, -10 + r, -Math.PI / 2), (240 - r, 10 - r, 0.0), (200 + r, 10 - r, Math.PI / 2), (200 + r, -10 + r, Math.PI) })
+            for (var i = 0; i <= arcSamples; i++)
+            {
+                var phi = from + Math.PI / 2 * i / arcSamples;
+                loop.Add((cx + r * Math.Cos(phi), cy + r * Math.Sin(phi)));
+            }
+        return MeshFixtures.Prism(
+            loop.Select(p => new Point(p.X, p.Y, 10)).ToList(),
+            loop.Select(p => new Point(p.X, p.Y, 30)).ToList());
+    }
+
+    /// <summary>A vertical cylinder piece around (cx, cy) from angle <paramref name="from"/> to <paramref name="to"/>, one open ruled Wall Face.</summary>
+    public static WallFace CylinderArc(double cx, double cy, double radius, double from, double to, int samples = 64)
+    {
+        Point At(double rimRadius, double phi)
+        {
+            var y = cy + radius * Math.Sin(phi);
+            return new Point(cx + radius * Math.Cos(phi), y, Height(rimRadius, y));
+        }
+
+        var phis = Enumerable.Range(0, samples + 1).Select(i => from + (to - from) * i / samples).ToList();
+        return WallFace.Ruled(
+            new Polyline(phis.Select(p => At(OuterRadius, p))),
+            new Polyline(phis.Select(p => At(InnerRadius, p))));
+    }
+
     /// <summary>The Cut Body of <see cref="BoxWindow"/>, from inside the bore to above the Tube.</summary>
     public static TriangleMesh BoxWindowBody() => MeshFixtures.Box(200, 240, -10, 10, 10, 30);
 

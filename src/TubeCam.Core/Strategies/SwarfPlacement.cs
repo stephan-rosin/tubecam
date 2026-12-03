@@ -1,5 +1,6 @@
 using TubeCam.Core.Cuts;
 using TubeCam.Core.Geometry;
+using TubeCam.Core.Toolpaths;
 
 namespace TubeCam.Core.Strategies;
 
@@ -73,11 +74,13 @@ internal sealed class SwarfPlacement
 
     private readonly CutChain _chain;
     private readonly double _radius;
+    private readonly PointDensity _density;
 
-    public SwarfPlacement(CutChain chain, double radius)
+    public SwarfPlacement(CutChain chain, double radius, PointDensity? density = null)
     {
         _chain = chain;
         _radius = radius;
+        _density = density ?? PointDensity.Default;
         var (inner, outer) = FindCorners(chain);
         InnerCorners = inner;
         OuterCorners = outer;
@@ -118,7 +121,7 @@ internal sealed class SwarfPlacement
         foreach (var corner in OuterCorners)
         {
             var end = RollEnd(corner);
-            if (t > end - BoundaryOffset && t < end) return Roll(corner, (t - (end - BoundaryOffset)) / BoundaryOffset, offset);
+            if (t > end - BoundaryOffset && t < end) return Roll(corner, (t - (end - BoundaryOffset)) / BoundaryOffset, offset + RollLift(offset));
         }
 
         var plain = TwoPointOffset(t, offset);
@@ -195,6 +198,17 @@ internal sealed class SwarfPlacement
         return Math.Max((int)Math.Ceiling(angle / RollAngleStep), (int)Math.Ceiling(angle * _radius / SampleStep));
     }
 
+    /// <summary>
+    /// How far the roll stays out beyond the offset. Thinning keeps chords across the rolled arc that sag inward by
+    /// up to the Chord Tolerance, or more where Min Point Spacing forces longer chords than the tolerance allows;
+    /// rolling out by that sag keeps every chord out of the Corner, which then keeps at most this much material.
+    /// </summary>
+    private double RollLift(double offset)
+    {
+        var chord = _density.MinPointSpacing + 2 * SampleStep;
+        return Math.Max(_density.ChordTolerance, chord * chord / (8 * offset));
+    }
+
     /// <summary>The tool rolled about the Corner edge by <paramref name="fraction"/> of the turn from the face before to the face after.</summary>
     private static OffsetRuling Roll(OuterCorner corner, double fraction, double offset) => new(
         corner.Ruling.From - Turn(corner.Before.OuterNormal, corner.After.OuterNormal, fraction) * offset,
@@ -246,7 +260,9 @@ internal sealed class SwarfPlacement
             var (turn, length) = (0.0, 0.0);
             var steps = Math.Max(2, (int)Math.Ceiling((face.End - face.Start) / SampleStep));
             var previous = (Line?)null;
-            var previousNormal = Vector.Zero;
+            // Segment normals are constant per sampled segment; starting from the face before and ending at the face
+            // after adds the half segments at both ends to the turn.
+            var previousNormal = chain.NormalAt(Before(chain, face.Start), 0.5);
             for (var k = 0; k <= steps; k++)
             {
                 var t = k == steps ? face.End - BoundaryOffset : face.Start + (face.End - face.Start) * k / steps;
@@ -256,27 +272,32 @@ internal sealed class SwarfPlacement
                 {
                     var step = ruling.PointAt(0.5) - p.PointAt(0.5);
                     length += step.ProjectPerpendicularTo(ruling.Direction.Unitize()).Length;
-                    var sign = TurnsTowardsOpening(previousNormal, normal, ruling.Direction) ? 1 : -1;
-                    turn += sign * previousNormal.AngleTo(normal);
                 }
+                turn += SignedTurn(previousNormal, normal, ruling.Direction);
                 previous = ruling;
                 previousNormal = normal;
             }
+            var after = chain.RulingAt(face.End);
+            turn += SignedTurn(previousNormal, chain.NormalAt(face.End, 0.5), after.Direction);
             if (turn <= 1e-6) continue;
 
-            var before = SideBefore(chain, face.Start);
-            var after = SideAfter(chain, face.End);
             var middle = chain.RulingAt((face.Start + face.End) / 2);
             yield return new InnerCorner(
                 cornerBefore.FaceBefore, cornerAfter.FaceAfter, face.Start, face.End, length / turn, middle.PointAt(0.5),
-                before, after, middle.From, middle.To);
+                SideBefore(chain, face.Start), SideAfter(chain, face.End), middle.From, middle.To);
         }
     }
+
+    private static double SignedTurn(Vector from, Vector to, Vector ruling) =>
+        (TurnsTowardsOpening(from, to, ruling) ? 1 : -1) * from.AngleTo(to);
+
+    /// <summary>The chain parameter of the last Ruling of the face before <paramref name="t"/>.</summary>
+    private static double Before(CutChain chain, double t) => (t <= 0 && chain.IsClosed ? chain.Length : t) - BoundaryOffset;
 
     /// <summary>The face before chain parameter t at its last Ruling.</summary>
     private static SidePlanes SideBefore(CutChain chain, double t)
     {
-        var at = (t <= 0 && chain.IsClosed ? chain.Length : t) - BoundaryOffset;
+        var at = Before(chain, t);
         var ruling = chain.RulingAt(at);
         return new SidePlanes(ruling.From, chain.NormalAt(at, 0), ruling.To, chain.NormalAt(at, 1));
     }

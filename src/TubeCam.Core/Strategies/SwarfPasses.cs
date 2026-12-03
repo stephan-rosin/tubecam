@@ -54,7 +54,7 @@ internal sealed class SwarfPasses
         _chain = chain;
         _settings = settings;
         _strategy = strategy;
-        _placement = new SwarfPlacement(chain, settings.Tool.Radius);
+        _placement = new SwarfPlacement(chain, settings.Tool.Radius, settings.Density);
         _passCount = Math.Max(1, (int)Math.Ceiling(LongestRuling(chain) / strategy.MaxDepthStep - 1e-9));
         _rampSlope = Math.Tan(settings.Linking.RampAngle);
         _allowance = strategy.FinishingPass ? strategy.WallAllowance : 0;
