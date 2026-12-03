@@ -47,22 +47,23 @@ public class SwarfContourTests
         SideAt(0, -10, new Vector(0, -1, -0.3)),
     ];
 
-    /// <summary>The chain parameter whose radius-offset Ruling ends nearest to <paramref name="tip"/>.</summary>
+    /// <summary>The chain parameter whose radius-offset Ruling passes nearest to <paramref name="tip"/>.</summary>
     private static (double T, double Distance) NearestOffsetRuling(CutChain chain, Point tip, double radius)
     {
         var best = (T: 0.0, Distance: double.PositiveInfinity);
         for (var k = 0; k <= 20000; k++)
         {
             var t = chain.Length * k / 20000;
-            var expected = chain.RulingAt(t).To - chain.NormalAt(t, 1) * radius;
-            var distance = expected.DistanceTo(tip);
+            var ruling = chain.RulingAt(t);
+            var offset = new Line(ruling.From - chain.NormalAt(t, 0) * radius, ruling.To - chain.NormalAt(t, 1) * radius);
+            var distance = offset.DistanceTo(tip);
             if (distance < best.Distance) best = (t, distance);
         }
         return best;
     }
 
     [Test]
-    public void Tip_lies_on_the_radius_offset_Ruling_at_full_depth_and_Z_runs_along_the_Ruling_into_the_material()
+    public void Tip_lies_on_the_radius_offset_Ruling_and_Z_runs_along_the_Ruling_into_the_material()
     {
         var cut = CutOf(PlanarWindow(DraftedSides()));
         var chain = cut.Chain().Value;
@@ -125,26 +126,6 @@ public class SwarfContourTests
     }
 
     [Test]
-    public void One_full_depth_Pass_of_feed_moves_runs_once_around_a_closed_chain()
-    {
-        var cut = CutOf(BoxWindow());
-
-        var pass = PassEntries(Plan(cut, Settings(feed: 900)));
-
-        Assert.Multiple(() =>
-        {
-            Assert.That(pass.Skip(1).Select(e => e.Motion), Is.All.EqualTo(MotionType.Feed));
-            Assert.That(pass.Skip(1).Select(e => e.FeedRate), Is.All.EqualTo(900));
-            Assert.That(pass[0].Plane.Origin.IsEqualTo(pass[^1].Plane.Origin, 1e-9), Is.True);
-            // Seen from above, the tip winds exactly once around the window centre (220, 0).
-            var angles = pass.Select(e => Math.Atan2(e.Plane.Origin.Y, e.Plane.Origin.X - 220)).ToList();
-            var winding = angles.Zip(angles.Skip(1)).Sum(p => Math.IEEERemainder(p.Second - p.First, 2 * Math.PI));
-            Assert.That(Math.Abs(winding), Is.EqualTo(2 * Math.PI).Within(1e-9));
-            Assert.That(pass.Select(e => e.Plane.Origin.Z), Is.All.LessThan(InnerRadius + 1e-6));
-        });
-    }
-
-    [Test]
     public void Toolpath_carries_Tool_Spindle_Speed_Cut_settings_and_no_Gouges()
     {
         var cut = CutOf(BoxWindow());
@@ -190,7 +171,7 @@ public class SwarfContourTests
         {
             Assert.That(entries.Take(3).Select(e => e.Motion), Is.EqualTo(new[] { MotionType.Rapid, MotionType.Rapid, MotionType.Plunge }));
             Assert.That(entries.TakeLast(2).Select(e => e.Motion), Is.EqualTo(new[] { MotionType.Retract, MotionType.Rapid }));
-            Assert.That(entries.Skip(3).SkipLast(2).Select(e => e.Motion), Is.All.EqualTo(MotionType.Feed));
+            Assert.That(entries.Skip(3).SkipLast(2).Select(e => e.Motion), Has.All.Matches<MotionType>(m => m is MotionType.Plunge or MotionType.Feed));
             Assert.That(tube.Outer.SignedDistance(entries[0].Plane.Origin), Is.EqualTo(80).Within(1e-6));
             Assert.That(tube.Outer.SignedDistance(entries[^1].Plane.Origin), Is.EqualTo(80).Within(1e-6));
             var first = entries[2].Plane;

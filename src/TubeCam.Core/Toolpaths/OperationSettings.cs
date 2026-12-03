@@ -72,6 +72,12 @@ public sealed record LinkingSettings
 
     public double RapidFeedRate { get; init; } = 5000;
 
+    /// <summary>
+    /// Radians between a Ramp and its path at constant depth; 3° unless set. 90° makes every Ramp a straight
+    /// plunge along the tool axis.
+    /// </summary>
+    public double RampAngle { get; init; } = 3 * Math.PI / 180;
+
     /// <summary>Errors for values Approach, Retract and Links cannot work with.</summary>
     public IReadOnlyList<Diagnostic> Validate()
     {
@@ -83,6 +89,7 @@ public sealed record LinkingSettings
         if (PlungeFeedRate is { } plunge && !(plunge > 0)) errors.Add(ToolpathErrors.NotPositive("Plunge Feed Rate", plunge));
         if (RetractFeedRate is { } retract && !(retract > 0)) errors.Add(ToolpathErrors.NotPositive("Retract Feed Rate", retract));
         if (!(RapidFeedRate > 0)) errors.Add(ToolpathErrors.NotPositive("Rapid Feed Rate", RapidFeedRate));
+        if (!(RampAngle > 0 && RampAngle <= Math.PI / 2 + 1e-12)) errors.Add(ToolpathErrors.RampAngleOutOfRange(RampAngle));
         return errors;
     }
 }

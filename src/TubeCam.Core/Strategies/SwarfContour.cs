@@ -12,14 +12,16 @@ namespace TubeCam.Core.Strategies;
 /// </summary>
 public sealed record SwarfContour : IStrategy
 {
-    /// <summary>Sampling step along the chain before thinning (millimetres).</summary>
-    private const double SampleStep = 0.05;
-
-    /// <summary>Distance before a face boundary at which the face's own last Ruling is sampled.</summary>
-    private const double BoundaryOffset = 1e-7;
-
     /// <summary>Largest Depth Step along the Ruling (millimetres).</summary>
     public required double MaxDepthStep { get; init; }
+
+    public MillingDirection MillingDirection { get; init; } = MillingDirection.Climb;
+
+    /// <summary>
+    /// Where a closed chain starts: the closest point on its outer boundary. Null starts in the middle of the longest
+    /// Wall Face. Open chains ignore it.
+    /// </summary>
+    public Point? StartPoint { get; init; }
 
     public Result<Toolpath> Plan(Cut cut, OperationSettings settings)
     {
@@ -31,42 +33,34 @@ public sealed record SwarfContour : IStrategy
         if (!chainResult.HasValue) return Result<Toolpath>.Failure(chainResult.Diagnostics);
         var chain = chainResult.Value;
 
-        // Climb milling with an M3 spindle travels against the chain orientation.
-        var poses = Parameters(chain).Reverse().Select(t => FullDepthPose(chain, t, settings.Tool.Radius)).ToList();
-        if (chain.IsClosed) poses.Add(poses[0]);
-        var planes = settings.PlaneBuilder.Build(settings.Density.Thin(poses));
-        var pass = planes.Select(p => new ToolpathEntry(p, MotionType.Feed, settings.FeedRate)).ToList();
-        var entries = new Linker(cut.Tube, settings).Segment(pass);
+        var stations = SwarfRoughing.Build(cut, chain, settings, MaxDepthStep, MillingDirection, StartPoint);
+        var entries = new Linker(cut.Tube, settings).Segment(Entries(stations, settings));
         return Result<Toolpath>.Success(new Toolpath(entries, settings, [cut]), chainResult.Diagnostics);
     }
 
     /// <summary>
-    /// The flank along the Ruling at <paramref name="t"/>: each end of the Ruling offset by the radius along its own
-    /// face normal, the tip at the inner end.
+    /// Thins every run of stations with one motion type on its own, so the poses where the motion changes (a Ramp's
+    /// start and end, a plunge's top and bottom) stay exactly, and builds the planes of all kept poses in one go to
+    /// keep the roll continuous.
     /// </summary>
-    private static ToolPose FullDepthPose(CutChain chain, double t, double radius)
+    private static List<ToolpathEntry> Entries(IReadOnlyList<Station> stations, OperationSettings settings)
     {
-        var ruling = chain.RulingAt(t);
-        var top = ruling.From - chain.NormalAt(t, 0) * radius;
-        var tip = ruling.To - chain.NormalAt(t, 1) * radius;
-        return new ToolPose(tip, (tip - top).Unitize());
-    }
+        var dense = new List<Station> { stations[0] };
+        foreach (var station in stations.Skip(1))
+            if (!station.Pose.Tip.IsEqualTo(dense[^1].Pose.Tip, 1e-9) || !station.Pose.Axis.IsEqualTo(dense[^1].Pose.Axis, 1e-12))
+                dense.Add(station);
 
-    /// <summary>
-    /// Chain parameters from 0 to the end, densely and at both sides of every face boundary, so a Corner is
-    /// sampled at the last Ruling of the face before it and the first of the face after it. A closed chain stops
-    /// just before its end, which is its start again.
-    /// </summary>
-    private static IEnumerable<double> Parameters(CutChain chain)
-    {
-        var count = (int)Math.Ceiling(chain.Length / SampleStep);
-        var last = chain.IsClosed ? count - 1 : count;
-        var parameters = Enumerable.Range(0, last + 1).Select(k => chain.Length * k / count).ToList();
-        foreach (var face in chain.Faces)
+        var kept = new List<Station> { dense[0] };
+        var runStart = 0;
+        for (var i = 1; i < dense.Count; i++)
         {
-            parameters.Add(face.Start);
-            if (face.End - face.Start > 2 * BoundaryOffset) parameters.Add(face.End - BoundaryOffset);
+            if (i < dense.Count - 1 && dense[i + 1].Motion == dense[i].Motion) continue;
+            var run = dense.GetRange(runStart, i - runStart + 1).Select(s => s.Pose).ToList();
+            kept.AddRange(settings.Density.Thin(run).Skip(1).Select(p => new Station(p, dense[i].Motion)));
+            runStart = i;
         }
-        return parameters.Order().Distinct();
+
+        var planes = settings.PlaneBuilder.Build(kept.Select(s => s.Pose).ToList());
+        return kept.Zip(planes, (s, p) => new ToolpathEntry(p, s.Motion, settings.FeedRateFor(s.Motion))).ToList();
     }
 }

@@ -1,4 +1,5 @@
 using Grasshopper.Kernel;
+using Grasshopper.Kernel.Parameters;
 using Rhino.Geometry;
 using TubeCam.Core.Strategies;
 using TubeCam.Core.Toolpaths;
@@ -18,6 +19,9 @@ public sealed class SwarfContourComponent : OperationComponent
     private const string PlungeFeedRate = "Plunge Feed Rate";
     private const string RetractFeedRate = "Retract Feed Rate";
     private const string RapidFeedRate = "Rapid Feed Rate";
+    private const string RampAngle = "Ramp Angle";
+    private const string MillingDirection = "Milling Direction";
+    private const string StartPoint = "Start Point";
 
     private static readonly OptionalInput[] Optionals =
     [
@@ -37,6 +41,20 @@ public sealed class SwarfContourComponent : OperationComponent
         OptionalInput.Number(PlungeFeedRate, "PF", "Feed rate into the material in mm/min; default 50 % of Feed Rate"),
         OptionalInput.Number(RetractFeedRate, "RF", "Feed rate out of the material in mm/min; default Feed Rate"),
         OptionalInput.Number(RapidFeedRate, "QF", "Feed rate of rapid moves in mm/min; default 5000"),
+        OptionalInput.Number(RampAngle, "RA",
+            "Angle in degrees at which the tool descends along its path to the next Pass; 90 plunges straight; default 3"),
+        new OptionalInput(MillingDirection, "MD",
+            "0 = Climb (default), 1 = Conventional, for a spindle turning clockwise seen from the spindle (M3)",
+            () =>
+            {
+                var param = new Param_Integer();
+                param.AddNamedValue("Climb", 0);
+                param.AddNamedValue("Conventional", 1);
+                return param;
+            }),
+        new OptionalInput(StartPoint, "SP",
+            "Where a closed chain starts: the closest point on its outer boundary; default the middle of the longest Wall Face",
+            () => new Param_Point()),
     ];
 
     public SwarfContourComponent()
@@ -107,9 +125,22 @@ public sealed class SwarfContourComponent : OperationComponent
                 PlungeFeedRate = OptionalOrNull(da, PlungeFeedRate),
                 RetractFeedRate = OptionalOrNull(da, RetractFeedRate),
                 RapidFeedRate = Optional(da, RapidFeedRate, linking.RapidFeedRate),
+                RampAngle = Optional(da, RampAngle, linking.RampAngle * 180 / Math.PI) * Math.PI / 180,
             },
         };
-        var strategy = new SwarfContour { MaxDepthStep = maxDepthStep };
+        var direction = Optional(da, MillingDirection, 0);
+        if (direction is not (0 or 1))
+        {
+            AddRuntimeMessage(GH_RuntimeMessageLevel.Error, "Milling Direction must be 0 (Climb) or 1 (Conventional).");
+            return;
+        }
+        var startPoint = Optional(da, StartPoint, Point3d.Unset);
+        var strategy = new SwarfContour
+        {
+            MaxDepthStep = maxDepthStep,
+            MillingDirection = direction == 0 ? TubeCam.Core.Strategies.MillingDirection.Climb : TubeCam.Core.Strategies.MillingDirection.Conventional,
+            StartPoint = startPoint.IsValid ? RhinoConvert.ToCore(startPoint) : null,
+        };
         if (TryGetValue(strategy.Plan(cut.Value, settings), out var toolpath)) da.SetData(0, new ToolpathGoo(toolpath));
     }
 
