@@ -123,23 +123,88 @@ public class ClearingTests
     }
 
     /// <summary>
-    /// The rings in cutting order with their Layer index: each run of Feed moves with the plane it starts from
-    /// (the plunge target of the Approach, or the air position it feeds in from).
+    /// The closed loops of the Feed runs in cutting order with their Layer index: each run of Feed moves with the
+    /// plane it starts from, split where the path returns to a point it left (a ring), the moves between them
+    /// being links. The flat circle that finishes a helix entry is no ring and left out.
     /// </summary>
-    private static List<(int Layer, List<Point> Ring)> Rings(Toolpath toolpath)
+    private static List<(int Layer, List<Point> Ring)> Rings(Toolpath toolpath) =>
+        Loops(toolpath).Where(l => !IsHelixCircle(l.Ring)).ToList();
+
+    private static List<(int Layer, List<Point> Ring)> Loops(Toolpath toolpath)
     {
         var depths = Layers(toolpath).Select(l => Math.Round(Depth(l[0]), 6)).ToList();
-        var rings = new List<(int, List<Point>)>();
+        var loops = new List<(int, List<Point>)>();
+        foreach (var run in FeedRuns(toolpath))
+        {
+            var i = 0;
+            while (i < run.Count)
+            {
+                var j = Enumerable.Range(i + 1, run.Count - i - 1).FirstOrDefault(k => run[k].DistanceTo(run[i]) < 1e-9, -1);
+                if (j < 0) { i++; continue; }
+                var loop = run.GetRange(i, j - i + 1);
+                loops.Add((depths.IndexOf(Math.Round(Depth(loop[^1]), 6)), loop));
+                i = j;
+            }
+        }
+        return loops;
+    }
+
+    /// <summary>Each run of Feed moves as its tips, starting with the plane it leaves.</summary>
+    private static List<List<Point>> FeedRuns(Toolpath toolpath)
+    {
+        var runs = new List<List<Point>>();
         var entries = toolpath.Entries;
         for (var i = 1; i < entries.Count; i++)
         {
             if (entries[i].Motion != MotionType.Feed || entries[i - 1].Motion == MotionType.Feed) continue;
-            var ring = new List<Point> { entries[i - 1].Plane.Origin };
-            for (var j = i; j < entries.Count && entries[j].Motion == MotionType.Feed; j++) ring.Add(entries[j].Plane.Origin);
-            rings.Add((depths.IndexOf(Math.Round(Depth(ring[^1]), 6)), ring));
+            var run = new List<Point> { entries[i - 1].Plane.Origin };
+            for (var j = i; j < entries.Count && entries[j].Motion == MotionType.Feed; j++) run.Add(entries[j].Plane.Origin);
+            runs.Add(run);
         }
-        return rings;
+        return runs;
     }
+
+    private static bool IsHelixCircle(IReadOnlyList<Point> loop)
+    {
+        var corners = loop.Take(loop.Count - 1).ToList();
+        var centre = new Point(corners.Average(p => p.X), corners.Average(p => p.Y), corners.Average(p => p.Z));
+        return loop.All(p => Math.Abs(p.DistanceTo(centre) - Tool6.Radius) < 0.1);
+    }
+
+    /// <summary>Whether <paramref name="p"/> lies on the Retract Surface of the fixture Tube (80 mm out).</summary>
+    private static bool OnRetractSurface(Point p) => Math.Sqrt(p.Y * p.Y + p.Z * p.Z) > OuterRadius + 80 - 1e-6;
+
+    /// <summary>A box window x0..x1, y0..y1 in the top wall, its Cut Body from inside the bore to above the Tube.</summary>
+    private static Cut WindowCut(double x0, double x1, double y0, double y1) => CutOf(
+        MeshFixtures.Box(x0, x1, y0, y1, 10, 50),
+        PlanarWindow(
+        [
+            SideAt(x0, 0, -Vector.XAxis),
+            SideAt(0, y1, Vector.YAxis),
+            SideAt(x1, 0, Vector.XAxis),
+            SideAt(0, y0, -Vector.YAxis),
+        ]));
+
+    /// <summary>
+    /// The Ramps: each run of Plunge moves that also moves sideways, with the plane it starts from.
+    /// </summary>
+    private static List<List<Point>> Ramps(Toolpath toolpath)
+    {
+        var ramps = new List<List<Point>>();
+        var entries = toolpath.Entries;
+        for (var i = 1; i < entries.Count; i++)
+        {
+            if (entries[i].Motion != MotionType.Plunge || entries[i - 1].Motion == MotionType.Plunge) continue;
+            var run = new List<Point> { entries[i - 1].Plane.Origin };
+            for (var j = i; j < entries.Count && entries[j].Motion == MotionType.Plunge; j++) run.Add(entries[j].Plane.Origin);
+            // The straight part of a plunge along the axis is no Ramp.
+            while (run.Count > 1 && Math.Abs(run[1].X - run[0].X) + Math.Abs(run[1].Y - run[0].Y) < 1e-9) run.RemoveAt(0);
+            if (run.Count > 1) ramps.Add(run);
+        }
+        return ramps;
+    }
+
+    private static readonly double RampSlope = Math.Tan(3 * Math.PI / 180);
 
     /// <summary>Signed area of a closed ring seen from the spindle, looking down the straight-down Tool Axis.</summary>
     private static double AreaSeenFromSpindle(IReadOnlyList<Point> ring)
@@ -231,12 +296,14 @@ public class ClearingTests
     }
 
     [Test]
-    public void The_tool_cuts_only_where_Tube_material_lies_in_the_slab_of_its_Layer()
+    public void The_rings_run_only_where_Tube_material_lies_in_the_slab_of_their_Layer()
     {
         var toolpath = Plan(BoxWindowCut.Value, new Clearing { MaxLayerStep = 3 });
         var step = Depth(Layers(toolpath)[0][0]);
 
-        foreach (var tip in FeedMoves(toolpath, 0.5))
+        var tips = Rings(toolpath).SelectMany(r => Enumerable.Range(1, r.Ring.Count - 1)
+            .SelectMany(i => Enumerable.Range(0, 5).Select(k => Point.Interpolate(r.Ring[i - 1], r.Ring[i], k / 5.0))));
+        foreach (var tip in tips)
         {
             // Grid positions may sit a fraction of a millimetre off the material, so look a little wider. The
             // fixture wall is 20 <= sqrt(y² + z²) <= 25, so the disc × slab meets it when the radii of its (y, z)
@@ -375,20 +442,6 @@ public class ClearingTests
     }
 
     [Test]
-    public void Without_air_on_the_Layer_the_Approach_reaches_the_first_ring_at_its_start()
-    {
-        var entries = Plan(BoxWindowCut.Value, new Clearing { MaxLayerStep = 3 }).Entries;
-
-        for (var i = 1; i < entries.Count; i++)
-        {
-            if (entries[i].Motion != MotionType.Feed || entries[i - 1].Motion == MotionType.Feed) continue;
-            Assert.That(entries[i - 1].Motion, Is.EqualTo(MotionType.Plunge));
-            Assert.That(entries[i - 2].Plane.Origin.X, Is.EqualTo(entries[i - 1].Plane.Origin.X).Within(1e-9), "straight down");
-            Assert.That(entries[i - 2].Plane.Origin.Y, Is.EqualTo(entries[i - 1].Plane.Origin.Y).Within(1e-9), "straight down");
-        }
-    }
-
-    [Test]
     public void On_an_elliptical_Tube_with_an_offset_bore_the_Clearing_breaks_through_keeping_the_Wall_Allowance()
     {
         var cut = OffsetBoreWindowCut.Value;
@@ -424,5 +477,184 @@ public class ClearingTests
 
         Assert.That(result.HasValue, Is.False);
         Assert.That(Messages(result), Does.Contain("Tool Axis does not point into the Tube at the Cut centre"));
+    }
+
+    [Test]
+    public void The_tool_is_on_the_Retract_Surface_only_at_the_start_and_the_end_of_the_operation()
+    {
+        var entries = Plan(BoxWindowCut.Value, new Clearing { MaxLayerStep = 3 }).Entries;
+
+        var onSurface = Enumerable.Range(0, entries.Count).Where(i => OnRetractSurface(entries[i].Plane.Origin)).ToList();
+        Assert.That(onSurface, Is.EqualTo(new[] { 0, entries.Count - 1 }));
+    }
+
+    [Test]
+    public void Within_a_Layer_the_tool_stays_down_from_ring_to_ring_and_the_link_lies_in_the_region_already_cleared()
+    {
+        var toolpath = Plan(BoxWindowCut.Value, new Clearing { MaxLayerStep = 3 });
+        var entries = toolpath.Entries;
+
+        // A lift inside a Layer is a Retract between two cutting planes of the same depth.
+        var feeds = Enumerable.Range(0, entries.Count).Where(i => entries[i].Motion == MotionType.Feed).ToList();
+        for (var k = 1; k < feeds.Count; k++)
+        {
+            var (a, b) = (entries[feeds[k - 1]].Plane.Origin, entries[feeds[k]].Plane.Origin);
+            if (Math.Abs(a.Z - b.Z) > 1e-9) continue;
+            var between = entries.Skip(feeds[k - 1] + 1).Take(feeds[k] - feeds[k - 1] - 1);
+            Assert.That(between.Any(e => e.Motion == MotionType.Retract), Is.False, $"lift inside the Layer at {a}");
+        }
+
+        var links = 0;
+        foreach (var run in FeedRuns(toolpath))
+        {
+            List<Point> Samples(int i)
+            {
+                var (from, to) = (run[i - 1], run[i]);
+                var steps = Math.Max(1, (int)Math.Ceiling(from.DistanceTo(to) / 0.1));
+                return Enumerable.Range(0, steps + 1).Select(s => Point.Interpolate(from, to, (double)s / steps)).ToList();
+            }
+
+            // A link leaves the point where a loop closed for the start of the next loop.
+            for (var j = 1; j < run.Count - 1; j++)
+            {
+                if (!run.Take(j).Any(p => p.DistanceTo(run[j]) < 1e-9)) continue;
+                links++;
+                var depth = run[j].Z;
+                Assert.That(run[j + 1].Z, Is.EqualTo(depth).Within(1e-9), "the link stays at the Layer depth");
+                var swept = Enumerable.Range(1, j).SelectMany(Samples).Where(p => Math.Abs(p.Z - depth) < 1e-9).ToList();
+                foreach (var p in Samples(j + 1))
+                    Assert.That(swept.Min(q => q.DistanceTo(p)), Is.LessThanOrEqualTo(Tool6.Radius + 1e-6), $"link from {run[j]} leaves the cleared region at {p}");
+            }
+        }
+        Assert.That(links, Is.GreaterThan(0));
+    }
+
+    [Test]
+    public void Between_Layers_and_rings_the_tool_lifts_by_the_Safety_Distance_only()
+    {
+        var entries = Plan(BoxWindowCut.Value, new Clearing { MaxLayerStep = 3 }).Entries;
+
+        var lifts = 0;
+        for (var i = 1; i < entries.Count - 1; i++)
+        {
+            // The Retract at the end of the operation leaves for the Retract Surface.
+            if (entries[i].Motion != MotionType.Retract || OnRetractSurface(entries[i + 1].Plane.Origin)) continue;
+            lifts++;
+            var (from, to) = (entries[i - 1].Plane.Origin, entries[i].Plane.Origin);
+            Assert.That(to.Z - from.Z, Is.EqualTo(20).Within(1e-9), $"lift from {from}");
+            Assert.That(to.X, Is.EqualTo(from.X).Within(1e-9));
+            Assert.That(to.Y, Is.EqualTo(from.Y).Within(1e-9));
+        }
+        Assert.That(lifts, Is.GreaterThan(0));
+    }
+
+    [TestCase(1.5)]
+    [TestCase(2.0)]
+    [TestCase(2.4)]
+    [TestCase(3.0)]
+    public void No_ring_is_a_single_point_or_a_move_of_zero_length(double stepover)
+    {
+        var toolpath = Plan(BoxWindowCut.Value, new Clearing { MaxLayerStep = 3, Stepover = stepover });
+        var entries = toolpath.Entries;
+
+        for (var i = 1; i < entries.Count; i++)
+            Assert.That(entries[i].Plane.Origin.DistanceTo(entries[i - 1].Plane.Origin), Is.GreaterThan(1e-6), $"entry {i}");
+        foreach (var (_, loop) in Loops(toolpath))
+        {
+            var length = Enumerable.Range(1, loop.Count - 1).Sum(i => loop[i].DistanceTo(loop[i - 1]));
+            Assert.That(length, Is.GreaterThan(0.5), $"loop at {loop[0]}");
+        }
+    }
+
+    [Test]
+    public void A_closed_region_without_air_is_entered_by_a_helix_of_tool_radius_at_the_Ramp_Angle_at_the_same_place_on_every_Layer()
+    {
+        var toolpath = Plan(BoxWindowCut.Value, new Clearing { MaxLayerStep = 3 });
+        var depths = Layers(toolpath).Select(l => Depth(l[0])).ToList();
+        var helices = Ramps(toolpath);
+
+        Assert.That(helices, Has.Count.GreaterThanOrEqualTo(2));
+        var first = Centre(helices[0]);
+        foreach (var helix in helices)
+        {
+            var centre = Centre(helix);
+            Assert.That(centre.X, Is.EqualTo(first.X).Within(1e-6), "same place");
+            Assert.That(centre.Y, Is.EqualTo(first.Y).Within(1e-6), "same place");
+            foreach (var p in helix)
+                Assert.That(Math.Sqrt((p.X - centre.X) * (p.X - centre.X) + (p.Y - centre.Y) * (p.Y - centre.Y)), Is.EqualTo(Tool6.Radius).Within(1e-6));
+            for (var i = 1; i < helix.Count; i++)
+            {
+                var (a, b) = (helix[i - 1], helix[i]);
+                var turn = Math.Abs(Math.Atan2(a.Y - centre.Y, a.X - centre.X) - Math.Atan2(b.Y - centre.Y, b.X - centre.X));
+                var arc = Tool6.Radius * Math.Min(turn, 2 * Math.PI - turn);
+                Assert.That((a.Z - b.Z) / arc, Is.InRange(0, RampSlope + 1e-9), $"slope at {b}");
+            }
+            var k = depths.FindIndex(d => Math.Abs(d - Depth(helix[^1])) < 1e-6);
+            Assert.That(k, Is.GreaterThanOrEqualTo(0), "the helix ends on a Layer");
+            if (k > 0) Assert.That(Depth(helix[0]), Is.EqualTo(depths[k - 1]).Within(1e-6), "from the previous Layer");
+        }
+        var plunges = toolpath.Entries.Where(e => e.Motion == MotionType.Plunge).ToList();
+        Assert.That(plunges.All(e => e.FeedRate == 600), Is.True, "Plunge Feed Rate");
+        Assert.That(toolpath.Gouges, Is.Empty);
+    }
+
+    private static Point Centre(IReadOnlyList<Point> helix)
+    {
+        // The circumcentre in plan of three points of the helix.
+        var (a, b, c) = (helix[0], helix[1], helix[2]);
+        var d = 2 * (a.X * (b.Y - c.Y) + b.X * (c.Y - a.Y) + c.X * (a.Y - b.Y));
+        double S(Point p) => p.X * p.X + p.Y * p.Y;
+        return new Point(
+            (S(a) * (b.Y - c.Y) + S(b) * (c.Y - a.Y) + S(c) * (a.Y - b.Y)) / d,
+            (S(a) * (c.X - b.X) + S(b) * (a.X - c.X) + S(c) * (b.X - a.X)) / d,
+            0);
+    }
+
+    [Test]
+    public void Where_no_helix_fits_a_zigzag_Ramp_runs_along_the_longest_straight_stretch_at_the_Ramp_Angle()
+    {
+        var cut = WindowCut(200, 250, -5, 5);
+        var toolpath = Plan(cut, new Clearing { MaxLayerStep = 3 });
+        var ramps = Ramps(toolpath);
+
+        Assert.That(ramps, Is.Not.Empty);
+        foreach (var ramp in ramps)
+        {
+            var ends = ramp.Select(p => (Math.Round(p.X, 6), Math.Round(p.Y, 6))).Distinct().ToList();
+            Assert.That(ends, Has.Count.EqualTo(2), "back and forth between two ends");
+            var length = Math.Sqrt(Math.Pow(ends[0].Item1 - ends[1].Item1, 2) + Math.Pow(ends[0].Item2 - ends[1].Item2, 2));
+            Assert.That(length, Is.GreaterThan(30), "along the slot");
+            for (var i = 1; i < ramp.Count; i++)
+                Assert.That((ramp[i - 1].Z - ramp[i].Z) / length, Is.InRange(1e-9, RampSlope + 1e-9));
+        }
+        Assert.That(toolpath.Gouges, Is.Empty);
+    }
+
+    [Test]
+    public void Where_neither_air_nor_a_helix_nor_a_zigzag_Ramp_fits_the_Clearing_stops_naming_the_Layer()
+    {
+        var result = new Clearing { MaxLayerStep = 3 }.Plan(WindowCut(200, 210, -5, 5), Settings());
+
+        Assert.That(Messages(result), Does.Contain("No entry fits on Layer 1"));
+    }
+
+    [Test]
+    public void A_Ramp_Angle_of_90_degrees_enters_every_Layer_by_a_straight_plunge()
+    {
+        var settings = Settings() with { Linking = new LinkingSettings { RampAngle = Math.PI / 2 } };
+        var toolpath = Plan(BoxWindowCut.Value, new Clearing { MaxLayerStep = 3 }, settings);
+        var entries = toolpath.Entries;
+
+        Assert.That(Ramps(toolpath), Is.Empty);
+        var layerEntries = 0;
+        for (var i = 1; i < entries.Count; i++)
+        {
+            if (entries[i].Motion != MotionType.Plunge) continue;
+            var (from, to) = (entries[i - 1].Plane.Origin, entries[i].Plane.Origin);
+            Assert.That(to.X, Is.EqualTo(from.X).Within(1e-9));
+            Assert.That(to.Y, Is.EqualTo(from.Y).Within(1e-9));
+            layerEntries++;
+        }
+        Assert.That(layerEntries, Is.GreaterThanOrEqualTo(Layers(toolpath).Count));
     }
 }

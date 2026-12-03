@@ -26,6 +26,13 @@ public static class ClearingErrors
             $"Stepover {ToolpathErrors.Format(stepover)} mm is wider than the tool diameter " +
             $"{ToolpathErrors.Format(diameter)} mm; material would stay between the rings.");
 
+    /// <summary>Layers counted from 1, the shallowest first.</summary>
+    public static Diagnostic NoEntry(int layer, Point location) =>
+        Diagnostic.Warning(
+            $"No entry fits on Layer {layer}: neither from air, nor by a helix, nor by a zigzag Ramp. Clearing stops " +
+            $"above Layer {layer}; the material from there on stays for a later operation.",
+            location);
+
     public static Diagnostic Negative(string input, double value) =>
         Diagnostic.Error($"{input} must not be negative, but is {ToolpathErrors.Format(value)}.");
 }
