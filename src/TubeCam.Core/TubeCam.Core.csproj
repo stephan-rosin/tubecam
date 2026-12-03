@@ -5,6 +5,10 @@
     <RootNamespace>TubeCam.Core</RootNamespace>
   </PropertyGroup>
 
+  <ItemGroup>
+    <PackageReference Include="Clipper2" Version="2.0.0" />
+  </ItemGroup>
+
   <!-- The core must run in CI without Rhino, so any Rhino assembly reaching the compiler,
        directly or transitively, fails the build. -->
   <Target Name="ForbidRhinoReferences" AfterTargets="ResolveAssemblyReferences">
