@@ -28,6 +28,7 @@ public sealed class SwarfContourComponent : OperationComponent
     private const string Overrun = "Overrun";
     private const string FinishingFeedRate = "Finishing Feed Rate";
     private const string LeadLength = "Lead Length";
+    private const string WallFaceIndices = "Wall Face Indices";
 
     private static readonly OptionalInput[] Optionals =
     [
@@ -74,6 +75,10 @@ public sealed class SwarfContourComponent : OperationComponent
             "Feed rate of the Finishing Pass with its Lead In/Out and overlap in mm/min; default Feed Rate"),
         OptionalInput.Number(LeadLength, "LL",
             "Tip travel over which the Finishing Pass blends onto and off the Wall Faces in mm; default tool diameter"),
+        new OptionalInput(WallFaceIndices, "WF",
+            "Indices of the Wall Faces to machine, side-by-side neighbours in any order; required when the Cut has " +
+            "stacked Wall Faces; default all Wall Faces",
+            () => new Param_Integer(), GH_ParamAccess.list),
     ];
 
     public SwarfContourComponent()
@@ -170,10 +175,19 @@ public sealed class SwarfContourComponent : OperationComponent
             WallAllowance = Optional(da, WallAllowance, strategy.WallAllowance),
             Overrun = Optional(da, Overrun, strategy.Overrun),
             FinishingFeedRate = OptionalOrNull(da, FinishingFeedRate),
+            WallFaceIndices = OptionalList<int>(da, WallFaceIndices),
         };
         if (!TryGetValue(strategy.Plan(cut.Value, settings), out var toolpath)) return;
         da.SetData(0, new ToolpathGoo(toolpath));
         da.SetDataList(1, toolpath.Gouges.Select(g => new GougeGoo(g)));
+    }
+
+    /// <summary>Null when the input is absent or empty, so the strategy falls back to all Wall Faces.</summary>
+    private List<T>? OptionalList<T>(IGH_DataAccess da, string name)
+    {
+        var index = Params.IndexOfInputParam(name);
+        var values = new List<T>();
+        return index >= 0 && da.GetDataList(index, values) && values.Count > 0 ? values : null;
     }
 
     /// <summary>Null when the input is absent or empty, so the default can depend on other inputs.</summary>

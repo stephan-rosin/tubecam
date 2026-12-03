@@ -16,7 +16,8 @@ public abstract class OperationComponent : TubeCamComponent, IGH_VariableParamet
     }
 
     /// <summary>An input added through "+"; <see cref="Create"/> returns a fresh parameter of the right type.</summary>
-    protected sealed record OptionalInput(string Name, string Nickname, string Description, Func<IGH_Param> Create)
+    protected sealed record OptionalInput(
+        string Name, string Nickname, string Description, Func<IGH_Param> Create, GH_ParamAccess Access = GH_ParamAccess.item)
     {
         public static OptionalInput Number(string name, string nickname, string description) =>
             new(name, nickname, description, () => new Param_Number());
@@ -54,7 +55,7 @@ public abstract class OperationComponent : TubeCamComponent, IGH_VariableParamet
         param.Name = input.Name;
         param.NickName = input.Nickname;
         param.Description = input.Description;
-        param.Access = GH_ParamAccess.item;
+        param.Access = input.Access;
         param.Optional = true;
         return param;
     }

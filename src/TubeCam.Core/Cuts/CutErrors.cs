@@ -36,9 +36,16 @@ public static class CutErrors
         $"Wall Face {wallFace} is ruled, but its straight lines do not run from the outer to the inner surface " +
         "of the Tube, so the tool flank cannot follow them.");
 
-    public static Diagnostic NotThroughWholeWall(int wallFace) => Diagnostic.Error(
-        $"Wall Face {wallFace} does not run through the whole wall from the outer to the inner surface. " +
-        "Wall Faces stacked through the wall are not supported yet.");
+    public static Diagnostic RulingsLeaveFace(int wallFace) => Diagnostic.Error(
+        $"Wall Face {wallFace} is ruled, but some of its straight lines leave the face through a side edge before " +
+        "they reach its boundary nearer the inner surface, so the tool flank cannot follow them from boundary to " +
+        "boundary.");
+
+    public static Diagnostic NoBoundary(int wallFace, bool outer) => Diagnostic.Error(outer
+        ? $"Wall Face {wallFace} neither reaches the outer surface of the Tube nor meets a Wall Face stacked above " +
+          "it at one Wall Kink."
+        : $"Wall Face {wallFace} neither reaches the inner surface of the Tube nor meets a Wall Face stacked below " +
+          "it at one Wall Kink.");
 
     public static Diagnostic SelectionRequired => Diagnostic.Error(
         "The Cut has Wall Faces stacked through the wall (Wall Kinks). Select a chain of side-by-side Wall Faces " +

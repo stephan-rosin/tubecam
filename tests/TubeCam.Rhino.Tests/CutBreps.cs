@@ -56,6 +56,36 @@ public static class CutBreps
     /// <summary>A ball through the wall: a doubly curved face.</summary>
     public static Brep Ball() => new Sphere(new Point3d(0, 22.5, 250), 8).ToBrep();
 
+    /// <summary>
+    /// A box window x −10..10, z 100..140 whose planar faces lie on surfaces far larger than the faces, as Brep
+    /// booleans leave them.
+    /// </summary>
+    public static Brep TrimmedBoxWindow() =>
+        Brep.CreateBooleanIntersection(Box(-10, 10, 10, 40, -1e4, 1e4), Box(-1e4, 1e4, -1e4, 1e4, 100, 140), Tol).Single();
+
+    /// <summary>
+    /// A window x −5..5, z 140..160 through the +Y wall, chamfered at 45° above a Wall Kink at y = 22.5: faces
+    /// x = −5, z = 160, x = 5, z = 140 below the kink, and above it a chamfer face on each side.
+    /// </summary>
+    public static Brep ChamferedWindow()
+    {
+        Point3d[] Rectangle(double y, double grow) =>
+        [
+            new(-5 - grow, y, 140 - grow), new(-5 - grow, y, 160 + grow), new(5 + grow, y, 160 + grow), new(5 + grow, y, 140 - grow),
+        ];
+        var (bottom, kink, top) = (Rectangle(10, 0), Rectangle(22.5, 0), Rectangle(40, 17.5));
+        var faces = new List<Brep>();
+        foreach (var (lower, upper) in new[] { (bottom, kink), (kink, top) })
+            for (var i = 0; i < 4; i++)
+            {
+                var j = (i + 1) % 4;
+                faces.Add(Brep.CreateFromCornerPoints(lower[i], lower[j], upper[j], upper[i], Tol));
+            }
+        faces.Add(Brep.CreateFromCornerPoints(bottom[0], bottom[1], bottom[2], bottom[3], Tol));
+        faces.Add(Brep.CreateFromCornerPoints(top[0], top[1], top[2], top[3], Tol));
+        return Join(faces);
+    }
+
     /// <summary>A closed profile at y = 10 extruded along +Y, one face per segment, with planar caps.</summary>
     private static Brep ExtrudedAlongY(Curve[] segments, double length)
     {
