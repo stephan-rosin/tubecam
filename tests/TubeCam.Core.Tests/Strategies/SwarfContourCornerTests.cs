@@ -18,6 +18,10 @@ public class SwarfContourCornerTests
     private static readonly Lazy<Part> LWindowPart = new(() => PartOf(LWindowBody()));
     private static readonly Lazy<Part> RoundedWindowPart = new(() => PartOf(RoundedWindowBody(2)));
     private static readonly Lazy<Part> SlotPart = new(() => PartOf(SlotBody()));
+    private static readonly Lazy<Part> TwistedPart = new(() => PartOf(TwistedWindowBody(Twist)));
+
+    /// <summary>The lean of the twisted face's end Rulings across their 20 mm height (millimetres).</summary>
+    private const double Twist = 2;
 
     private static OperationSettings Settings(Tool? tool = null) => new()
     {
@@ -197,6 +201,89 @@ public class SwarfContourCornerTests
         {
             Assert.That(result.Diagnostics, Is.Empty);
             Assert.That(result.Value.Gouges, Is.Empty);
+        });
+    }
+
+    [Test]
+    public void On_a_twisted_Wall_Face_the_axis_passes_through_both_offset_Ruling_ends_without_Gouges()
+    {
+        var cut = CutOf(TwistedPart, TwistedWindow(Twist));
+        var chain = cut.Chain().Value;
+        var twisted = chain.Faces.Single(f => f.Index == 1);
+
+        var result = Plan(cut);
+
+        Assert.That(result.HasValue, Is.True, string.Join("; ", result.Diagnostics.Select(d => d.Message)));
+        var onTwisted = 0;
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.Value.Gouges, Is.Empty);
+            foreach (var plane in PassPlanes(result.Value))
+            {
+                // Away from the Corners: the Ruling whose offset outer end the axis passes, at either roughing or
+                // finishing offset, must have its offset inner end on the axis too.
+                if (plane.Origin.X < 206 || plane.Origin.X > 234 || plane.Origin.Y < 0) continue;
+                var axis = new Line(plane.Origin, plane.Origin + plane.ZAxis);
+                foreach (var radius in new[] { Tool6.Radius, Tool6.Radius + 0.2 })
+                {
+                    Point Top(double t) => chain.RulingAt(t).From - chain.NormalAt(t, 0) * radius;
+                    var t = Enumerable.Range(0, 8001).Select(k => twisted.Start + (twisted.End - twisted.Start) * k / 8000.0)
+                        .MinBy(t => axis.DistanceTo(Top(t), false));
+                    if (axis.DistanceTo(Top(t), false) > 0.01) continue;
+                    var bottom = chain.RulingAt(t).To - chain.NormalAt(t, 1) * radius;
+                    Assert.That(axis.DistanceTo(bottom, false), Is.LessThan(0.01), $"{plane.Origin}");
+                    onTwisted++;
+                }
+            }
+        });
+        Assert.That(onTwisted, Is.GreaterThan(20));
+    }
+
+    [Test]
+    public void Flank_deviation_on_a_twisted_Wall_Face_above_the_Swarf_Tolerance_warns_with_the_place()
+    {
+        var cut = CutOf(TwistedPart, TwistedWindow(Twist));
+
+        // This twist leaves about 0.0013 mm along the Ruling: within the default Swarf Tolerance, above a tight one.
+        var tight = Plan(cut, strategy: new SwarfContour { MaxDepthStep = 2, SwarfTolerance = 0.001 });
+        var loose = Plan(cut);
+
+        var warning = tight.Diagnostics.Single(d => d.Message.Contains("deviates"));
+        Assert.Multiple(() =>
+        {
+            Assert.That(warning.Severity, Is.EqualTo(Severity.Warning));
+            Assert.That(warning.Message, Does.Contain("twisted Wall Face 1").And.Contain("Swarf Tolerance of 0.001 mm"));
+            var at = warning.Location!.Value;
+            Assert.That(at.X, Is.InRange(200, 240));
+            Assert.That(at.Y, Is.InRange(10 - Twist, 10 + Twist));
+            Assert.That(loose.Diagnostics.Where(d => d.Message.Contains("deviates")), Is.Empty);
+        });
+    }
+
+    [Test]
+    public void A_Gouge_Tolerance_below_Swarf_Tolerance_plus_0_01_mm_warns()
+    {
+        var below = Plan(CutOf(SlotPart, Slot()), Settings() with { GougeTolerance = 0.025 });
+        var atLimit = Plan(CutOf(SlotPart, Slot()), Settings() with { GougeTolerance = 0.03 });
+
+        Assert.Multiple(() =>
+        {
+            var warning = below.Diagnostics.Single();
+            Assert.That(warning.Severity, Is.EqualTo(Severity.Warning));
+            Assert.That(warning.Message, Does.Contain("Gouge Tolerance 0.025 mm").And.Contain("Swarf Tolerance"));
+            Assert.That(atLimit.Diagnostics, Is.Empty);
+        });
+    }
+
+    [Test]
+    public void A_Swarf_Tolerance_that_is_not_positive_is_refused()
+    {
+        var result = Plan(CutOf(SlotPart, Slot()), strategy: new SwarfContour { MaxDepthStep = 2, SwarfTolerance = 0 });
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.HasValue, Is.False);
+            Assert.That(result.Diagnostics.Single().Message, Does.StartWith("Swarf Tolerance"));
         });
     }
 }

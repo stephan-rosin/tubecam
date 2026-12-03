@@ -11,19 +11,55 @@ internal static class SwarfChecks
     /// <summary>Spacing of the poses and Rulings compared by the narrow-opening check (millimetres).</summary>
     private const double NarrowStep = 0.25;
 
+    /// <summary>
+    /// How far the tool may reach into the Wall Faces elsewhere before the opening counts as narrower than the tool
+    /// (millimetres). The sampled Wall Faces' piecewise constant normals shift poses by a few hundredths.
+    /// </summary>
+    private const double NarrowTolerance = 0.05;
+
     /// <summary>A warning for every inner Corner whose radius is below the tool radius.</summary>
     public static IEnumerable<Diagnostic> InnerCorners(SwarfPlacement placement, Tool tool) => placement.InnerCorners
         .Where(c => c.Radius < tool.Radius && !c.SidesFace)
         .Select(c => SwarfContourErrors.InnerCornerTooSharp(c.FaceBefore, c.FaceAfter, c.Radius, tool.Radius, c.Location));
 
     /// <summary>
+    /// A warning at the place where the tool flank deviates most from the Wall Face along the engaged Ruling, if
+    /// that exceeds <paramref name="tolerance"/>: on twisted faces a cylinder through both offset Ruling ends cannot
+    /// lie on the whole Ruling. Poses in Corners do not lie on a Ruling and are left out.
+    /// </summary>
+    public static Diagnostic? FlankDeviation(CutChain chain, SwarfPlacement placement, double radius, double tolerance)
+    {
+        const int alongSamples = 10;
+        var count = Math.Max(1, (int)Math.Ceiling(chain.Length / NarrowStep));
+        var worst = (Deviation: 0.0, T: 0.0, At: default(Point));
+        for (var k = 0; k <= count; k++)
+        {
+            var t = Math.Min(chain.Length * k / count, chain.Length - SwarfPlacement.BoundaryOffset);
+            var pose = placement.Place(t, radius);
+            if (!pose.OnRuling) continue;
+            var axis = new Line(pose.Top, pose.Bottom);
+            var ruling = chain.RulingAt(t);
+            for (var j = 0; j <= alongSamples; j++)
+            {
+                var point = ruling.PointAt((double)j / alongSamples);
+                var deviation = Math.Abs(axis.DistanceTo(point, false) - radius);
+                if (deviation > worst.Deviation) worst = (deviation, t, point);
+            }
+        }
+        return worst.Deviation > tolerance
+            ? SwarfContourErrors.FlankDeviation(chain.FaceAt(worst.T), worst.Deviation, tolerance, worst.At)
+            : null;
+    }
+
+    /// <summary>
     /// The narrowest place where the tool at full radius, placed along the chain, would cut into the Wall Faces
-    /// elsewhere by more than <paramref name="tolerance"/>; null if the tool fits everywhere. Rulings within a
+    /// elsewhere by more than <see cref="NarrowTolerance"/>; null if the tool fits everywhere. Rulings within a
     /// quarter turn of the tool's circumference along the chain are its own neighbourhood and are left out: Corners
     /// there are handled by the placement.
     /// </summary>
-    public static Diagnostic? NarrowOpening(CutChain chain, SwarfPlacement placement, Tool tool, double tolerance)
+    public static Diagnostic? NarrowOpening(CutChain chain, SwarfPlacement placement, Tool tool)
     {
+        const double tolerance = NarrowTolerance;
         var radius = tool.Radius;
         if (placement.InnerCorners.Where(c => c.SidesFace && 2 * c.Radius < tool.Diameter - tolerance).MinBy(c => c.Radius) is { } uTurn)
             return SwarfContourErrors.NarrowOpening(uTurn.FaceBefore == uTurn.FaceAfter ? uTurn.FaceBefore : FaceOf(chain, uTurn), 2 * uTurn.Radius, tool.Diameter, uTurn.Location);

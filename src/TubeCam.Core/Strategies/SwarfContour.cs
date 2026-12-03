@@ -38,11 +38,11 @@ public sealed record SwarfContour : IStrategy
     /// <summary>Feed rate of the Finishing Pass with its Lead In/Out and overlap (mm/min); null means the Feed Rate.</summary>
     public double? FinishingFeedRate { get; init; }
 
-    /// <summary>
-    /// Largest deviation of the tool flank from a twisted Wall Face without a warning (millimetres); also the
-    /// tolerance before an opening counts as narrower than the tool.
-    /// </summary>
+    /// <summary>Largest deviation of the tool flank from a twisted Wall Face without a warning (millimetres).</summary>
     public double SwarfTolerance { get; init; } = 0.02;
+
+    /// <summary>How far the Gouge Tolerance should exceed the Swarf Tolerance, so intended contact is no Gouge (millimetres).</summary>
+    public const double MinGougeMargin = 0.01;
 
     public Result<Toolpath> Plan(Cut cut, OperationSettings settings)
     {
@@ -52,6 +52,7 @@ public sealed record SwarfContour : IStrategy
         if (!(Overrun >= 0)) errors.Add(ToolpathErrors.Negative("Overrun", Overrun));
         if (FinishingFeedRate is { } finishingFeed && !(finishingFeed > 0))
             errors.Add(ToolpathErrors.NotPositive("Finishing Feed Rate", finishingFeed));
+        if (!(SwarfTolerance > 0)) errors.Add(ToolpathErrors.NotPositive("Swarf Tolerance", SwarfTolerance));
         if (errors.Count > 0) return Result<Toolpath>.Failure(errors);
 
         if (cut.Part is not { } part) return Result<Toolpath>.Failure(ToolpathErrors.NoPart);
@@ -65,14 +66,18 @@ public sealed record SwarfContour : IStrategy
             return Result<Toolpath>.Failure(ToolpathErrors.FluteTooShortForFinishing(settings.Tool.FluteLength, required));
 
         var placement = new SwarfPlacement(chain, settings.Tool.Radius, settings.Density);
-        if (SwarfChecks.NarrowOpening(chain, placement, settings.Tool, SwarfTolerance) is { } narrow)
+        if (SwarfChecks.NarrowOpening(chain, placement, settings.Tool) is { } narrow)
             return Result<Toolpath>.Failure(narrow);
 
         var stations = SwarfPasses.Build(cut, chain, settings, this);
         var entries = new Linker(cut.Tube, settings).Segment(Entries(stations, settings, FinishingFeedRate ?? settings.FeedRate));
         var gouges = GougeCheck.Find(entries.Select(e => e.Plane).ToList(), part, settings.Tool, settings.GougeTolerance);
         var diagnostics = chainResult.Diagnostics.ToList();
+        if (settings.GougeTolerance < SwarfTolerance + MinGougeMargin - 1e-12)
+            diagnostics.Add(SwarfContourErrors.GougeToleranceBelowSwarfTolerance(settings.GougeTolerance, SwarfTolerance));
         diagnostics.AddRange(SwarfChecks.InnerCorners(placement, settings.Tool));
+        if (SwarfChecks.FlankDeviation(chain, placement, settings.Tool.Radius, SwarfTolerance) is { } deviation)
+            diagnostics.Add(deviation);
         if (gouges.Count > 0) diagnostics.Add(ToolpathErrors.Gouges(gouges));
         return Result<Toolpath>.Success(new Toolpath(entries, settings, [cut], gouges), diagnostics);
     }

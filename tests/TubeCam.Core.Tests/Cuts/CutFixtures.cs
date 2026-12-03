@@ -200,6 +200,59 @@ public static class CutFixtures
             new Polyline(phis.Select(p => At(InnerRadius, p))));
     }
 
+    /// <summary>
+    /// A window x 200..240, y −10..~10 whose side near y = 10 is a twisted ruled face: its Ruling at x = 200 + 40u
+    /// runs from (y = 10 − w(u), z = 10) to (y = 10 + w(u), z = 30) with w(u) = <paramref name="twist"/> (1 − 2u), so
+    /// it leans towards −y at x = 200, stands upright at x = 220 and leans towards +y at x = 240. Faces: 0 x = 200,
+    /// 1 the twisted face, 2 x = 240, 3 y = −10.
+    /// </summary>
+    public static WallFace[] TwistedWindow(double twist, int samples = 400)
+    {
+        var bottom = Side(-10, -Vector.YAxis);
+        var startEdge = TwistedEdge(twist, 0);
+        var endEdge = TwistedEdge(twist, 1);
+        var twisted = Enumerable.Range(0, samples + 1).Select(i => TwistedRuling(twist, (double)i / samples)).ToList();
+        return
+        [
+            PlanarFace(SideAt(200, 0, -Vector.XAxis), bottom, startEdge),
+            WallFace.Ruled(
+                new Polyline(twisted.Select(r => OntoCylinder(r.From, r.Direction, OuterRadius))),
+                new Polyline(twisted.Select(r => OntoCylinder(r.From, r.Direction, InnerRadius)))),
+            PlanarFace(SideAt(240, 0, Vector.XAxis), endEdge, bottom),
+            PlanarFace(bottom, SideAt(240, 0, Vector.XAxis), SideAt(200, 0, -Vector.XAxis)),
+        ];
+
+        static Side Side(double y, Vector normal) => SideAt(0, y, normal);
+    }
+
+    /// <summary>The Cut Body of <see cref="TwistedWindow"/>, between z = 10 and z = 30.</summary>
+    public static TriangleMesh TwistedWindowBody(double twist, int samples = 400)
+    {
+        var rulings = Enumerable.Range(0, samples + 1).Select(i => TwistedRuling(twist, (double)i / samples)).ToList();
+        var bottom = new List<Point> { new(200, -10, 10) };
+        bottom.AddRange(rulings.Select(r => r.From));
+        bottom.Add(new Point(240, -10, 10));
+        var top = new List<Point> { new(200, -10, 30) };
+        top.AddRange(rulings.Select(r => r.To));
+        top.Add(new Point(240, -10, 30));
+        return MeshFixtures.Prism(bottom, top);
+    }
+
+    /// <summary>The Ruling line of the twisted face at u in [0, 1], from z = 10 to z = 30.</summary>
+    public static Line TwistedRuling(double twist, double u)
+    {
+        var lean = twist * (1 - 2 * u);
+        return new Line(new Point(200 + 40 * u, 10 - lean, 10), new Point(200 + 40 * u, 10 + lean, 30));
+    }
+
+    /// <summary>A plane through the twisted face's end Ruling, so a planar neighbour's lateral edge is that Ruling.</summary>
+    private static Side TwistedEdge(double twist, double u)
+    {
+        var ruling = TwistedRuling(twist, u);
+        var normal = ruling.Direction.Cross(Vector.XAxis);
+        return new Side(ruling.From, normal.Y > 0 ? normal.Unitize() : -normal.Unitize());
+    }
+
     /// <summary>The Cut Body of <see cref="BoxWindow"/>, from inside the bore to above the Tube.</summary>
     public static TriangleMesh BoxWindowBody() => MeshFixtures.Box(200, 240, -10, 10, 10, 30);
 
