@@ -28,6 +28,7 @@ public sealed class SwarfContourComponent : OperationComponent
     private const string Overrun = "Overrun";
     private const string FinishingFeedRate = "Finishing Feed Rate";
     private const string LeadLength = "Lead Length";
+    private const string SwarfTolerance = "Swarf Tolerance";
 
     private static readonly OptionalInput[] Optionals =
     [
@@ -74,6 +75,8 @@ public sealed class SwarfContourComponent : OperationComponent
             "Feed rate of the Finishing Pass with its Lead In/Out and overlap in mm/min; default Feed Rate"),
         OptionalInput.Number(LeadLength, "LL",
             "Tip travel over which the Finishing Pass blends onto and off the Wall Faces in mm; default tool diameter"),
+        OptionalInput.Number(SwarfTolerance, "ST",
+            "Largest deviation of the tool flank from a twisted Wall Face in mm without a warning; default 0.02"),
     ];
 
     public SwarfContourComponent()
@@ -170,6 +173,7 @@ public sealed class SwarfContourComponent : OperationComponent
             WallAllowance = Optional(da, WallAllowance, strategy.WallAllowance),
             Overrun = Optional(da, Overrun, strategy.Overrun),
             FinishingFeedRate = OptionalOrNull(da, FinishingFeedRate),
+            SwarfTolerance = Optional(da, SwarfTolerance, strategy.SwarfTolerance),
         };
         if (!TryGetValue(strategy.Plan(cut.Value, settings), out var toolpath)) return;
         da.SetData(0, new ToolpathGoo(toolpath));

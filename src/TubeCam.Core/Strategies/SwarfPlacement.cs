@@ -146,8 +146,9 @@ internal sealed class SwarfPlacement
         var plain = TwoPointOffset(t, offset);
         foreach (var corner in InnerCorners)
         {
-            if (corner.Radius >= offset - RadiusSlack || !Near(corner, t, offset)) continue;
-            if (!Violates(corner, plain, offset)) continue;
+            if (corner.Radius >= offset - RadiusSlack) continue;
+            var position = PositionOf(corner, t, offset);
+            if (position == CornerSide.None || !Violates(corner, plain, offset, position)) continue;
             return corner.SidesFace ? Centred(corner, plain, offset) : CornerPose(corner, offset);
         }
         return plain;
@@ -201,32 +202,51 @@ internal sealed class SwarfPlacement
         return reference + na * alpha + nb * beta;
     }
 
-    private static bool Violates(InnerCorner corner, OffsetRuling pose, double offset)
+    /// <summary>
+    /// Whether the pose comes closer than the offset to the side it is not on. A pose is placed from its own face,
+    /// whose tangent plane at the Corner says nothing about it where the face is twisted or curved.
+    /// </summary>
+    private static bool Violates(InnerCorner corner, OffsetRuling pose, double offset, CornerSide position)
     {
         var limit = -offset + TrimSlack;
-        return corner.Before.OuterDistance(pose.Top) > limit || corner.After.OuterDistance(pose.Top) > limit
-            || corner.Before.InnerDistance(pose.Bottom) > limit || corner.After.InnerDistance(pose.Bottom) > limit;
+        var before = position != CornerSide.Before
+            && (corner.Before.OuterDistance(pose.Top) > limit || corner.Before.InnerDistance(pose.Bottom) > limit);
+        var after = position != CornerSide.After
+            && (corner.After.OuterDistance(pose.Top) > limit || corner.After.InnerDistance(pose.Bottom) > limit);
+        return before || after;
+    }
+
+    private enum CornerSide
+    {
+        None,
+        Before,
+        Within,
+        After,
     }
 
     /// <summary>
-    /// Whether <paramref name="t"/> lies on the Corner or close enough before or after it to need trimming: on two
-    /// planes meeting at angle θ between their normals the trim runs offset · tan(θ / 2) along each side.
+    /// Where <paramref name="t"/> lies relative to the Corner, if on it or close enough before or after it to need
+    /// trimming: on two planes meeting at angle θ between their normals the trim runs offset · tan(θ / 2) along each
+    /// side.
     /// </summary>
-    private bool Near(InnerCorner corner, double t, double offset)
+    private CornerSide PositionOf(InnerCorner corner, double t, double offset)
     {
         var cosine = Math.Max(Math.Min(corner.OuterCosine, corner.InnerCosine), -0.999999);
         var halfAngle = Math.Acos(cosine) / 2;
         var reach = TrimReach * offset * Math.Tan(halfAngle) + offset;
-        var length = _chain.Length;
         if (_chain.IsClosed)
         {
             var span = Wrap(corner.End - corner.Start);
             var fromStart = Wrap(t - corner.Start);
-            return fromStart <= span + reach || Wrap(corner.Start - t) <= reach;
+            if (fromStart < span) return CornerSide.Within;
+            if (fromStart - span <= reach) return CornerSide.After;
+            return Wrap(corner.Start - t) <= reach ? CornerSide.Before : CornerSide.None;
         }
-        return t >= corner.Start - reach && t <= corner.End + reach;
+        if (t < corner.Start) return t >= corner.Start - reach ? CornerSide.Before : CornerSide.None;
+        if (t < corner.End) return CornerSide.Within;
+        return t <= corner.End + reach ? CornerSide.After : CornerSide.None;
 
-        double Wrap(double u) => u - length * Math.Floor(u / length);
+        double Wrap(double u) => u - _chain.Length * Math.Floor(u / _chain.Length);
     }
 
     private double RollEnd(OuterCorner corner) => corner.Parameter == 0 ? _chain.Length : corner.Parameter;

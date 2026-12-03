@@ -88,6 +88,31 @@ public class CutDetectionTests
         AssertRulingsCrossTheWall(cut.Tube, chain);
     }
 
+    [TestCase(false)]
+    [TestCase(true)]
+    public void Twisted_ruled_wall_face_is_detected_with_its_Rulings_across_the_wall(bool turned)
+    {
+        var body = TwistedWindow(3, turned);
+        var chain = ChainOf(body, out var cut);
+
+        var twisted = cut.WallFaces.Select((f, i) => (Face: f, Index: i)).Single(f => !f.Face.IsPlanar);
+        var face = chain.Faces.Single(f => f.Index == twisted.Index);
+        var rulings = Enumerable.Range(0, 9).Select(k => chain.RulingAt(face.Start + (face.End - face.Start) * (k + 0.5) / 9)).ToList();
+        var lean = rulings.Select(r => r.Direction.Unitize().Z).ToList();
+        var points = rulings.SelectMany(r => new[] { r.From, r.PointAt(0.5), r.To }).Select(RhinoConvert.ToRhino).ToList();
+        Assert.Multiple(() =>
+        {
+            Assert.That(cut.WallFaces, Has.Count.EqualTo(4));
+            Assert.That(chain.IsClosed, Is.True);
+            foreach (var point in points)
+                Assert.That(body.ClosestPoint(point).DistanceTo(point), Is.LessThan(0.01), "on the twisted face");
+            // The Rulings lean one way at one end of the face and the other way at the other: twisted.
+            Assert.That(lean.Max() - lean.Min(), Is.GreaterThan(0.1));
+            Assert.That(Math.Sign(lean[0]), Is.Not.EqualTo(Math.Sign(lean[^1])));
+        });
+        AssertRulingsCrossTheWall(cut.Tube, chain);
+    }
+
     [Test]
     public void Conical_hole_has_rulings_towards_the_apex()
     {

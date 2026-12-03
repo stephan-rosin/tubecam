@@ -69,7 +69,7 @@ public static class CutDetection
         {
             var face = wallFaces[w];
             var planar = face.IsPlanar(tolerance);
-            int? rulingDirection = planar ? null : RulingDirection(face, tolerance);
+            int? rulingDirection = planar ? null : RulingDirection(tube, face, tolerance);
             if (!planar && rulingDirection is null) return Result<Cut>.Failure(CutErrors.DoublyCurved(w));
             if (outerRims[w].Length > 1 || innerRims[w].Length > 1) return Result<Cut>.Failure(CutErrors.MoreThanOneWallRegion);
             if (outerRims[w].Length == 0 || innerRims[w].Length == 0)
@@ -118,20 +118,29 @@ public static class CutDetection
         return Curve.JoinCurves(curves.Where(c => c.GetLength() > tolerance), tolerance);
     }
 
-    /// <summary>0 if the face's isocurves at constant v are straight lines, 1 if those at constant u are, else null.</summary>
-    private static int? RulingDirection(BrepFace face, double tolerance)
+    /// <summary>
+    /// 0 if the face's isocurves at constant v are straight lines, 1 if those at constant u are, else null. A twisted
+    /// bilinear face has both families straight; its Rulings are the family that runs across the wall, along the
+    /// Wall Normal, rather than around the opening.
+    /// </summary>
+    private static int? RulingDirection(Tube tube, BrepFace face, double tolerance)
     {
         var surface = face.UnderlyingSurface();
+        var best = (Direction: (int?)null, Across: double.NegativeInfinity);
         foreach (var direction in new[] { 1, 0 })
         {
             // IsoCurve(1, u) varies v at constant u, so the constants come from the u domain.
             var constants = surface.Domain(direction == 1 ? 0 : 1);
-            var straight = Enumerable.Range(0, StraightnessSamples)
+            var curves = Enumerable.Range(0, StraightnessSamples)
                 .Select(k => surface.IsoCurve(direction, constants.ParameterAt((k + 0.5) / StraightnessSamples)))
-                .All(c => c is not null && c.IsLinear(tolerance));
-            if (straight) return direction;
+                .ToList();
+            if (!curves.All(c => c is not null && c.IsLinear(tolerance))) continue;
+            var middle = curves[StraightnessSamples / 2];
+            var along = RhinoConvert.ToCore(middle.PointAtEnd - middle.PointAtStart).Unitize();
+            var across = Math.Abs(along.Dot(tube.WallNormal(RhinoConvert.ToCore(middle.PointAtNormalizedLength(0.5)))));
+            if (across > best.Across) best = (direction, across);
         }
-        return null;
+        return best.Direction;
     }
 
     private static Result<WallFace> SamplePlanar(BrepFace face, Curve outerRim, Curve innerRim, double tolerance)

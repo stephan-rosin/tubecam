@@ -53,6 +53,32 @@ public static class CutBreps
     public static Brep ConicalHole() =>
         new Cone(new Plane(new Point3d(0, 5, 200), Vector3d.YAxis), 35, 9).ToBrep(true);
 
+    /// <summary>
+    /// The box window x −10..10, z 100..140 whose side near z = 140 is a twisted bilinear face: its Ruling across the
+    /// wall at x = −10 runs from z = 140 − <paramref name="twist"/> at y = 10 to z = 140 + twist at y = 40, the one at
+    /// x = 10 the other way round. Both families of its isocurves are straight lines; <paramref name="turned"/>
+    /// swaps which of them runs along u.
+    /// </summary>
+    public static Brep TwistedWindow(double twist = 3, bool turned = false)
+    {
+        var (x0, x1, y0, y1, z0, z1) = (-10.0, 10.0, 10.0, 40.0, 100.0, 140.0);
+        var a = new Point3d(x0, y0, z1 - twist);
+        var b = new Point3d(x1, y0, z1 + twist);
+        var c = new Point3d(x1, y1, z1 - twist);
+        var d = new Point3d(x0, y1, z1 + twist);
+        Brep Quad(Point3d p, Point3d q, Point3d r, Point3d s) => Brep.CreateFromCornerPoints(p, q, r, s, Tol);
+        var (a0, b0, c0, d0) = (new Point3d(x0, y0, z0), new Point3d(x1, y0, z0), new Point3d(x1, y1, z0), new Point3d(x0, y1, z0));
+        return Join(
+        [
+            turned ? Quad(b, c, d, a) : Quad(a, b, c, d),
+            Quad(a0, b0, c0, d0),
+            Quad(a0, b0, b, a),
+            Quad(b0, c0, c, b),
+            Quad(c0, d0, d, c),
+            Quad(d0, a0, a, d),
+        ]);
+    }
+
     /// <summary>A ball through the wall: a doubly curved face.</summary>
     public static Brep Ball() => new Sphere(new Point3d(0, 22.5, 250), 8).ToBrep();
 
