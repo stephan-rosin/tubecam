@@ -90,7 +90,7 @@ public sealed record SwarfContour : IStrategy
         if (SwarfChecks.NarrowOpening(chain, placement, settings.Tool) is { } narrow)
             return Result<Toolpath>.Failure(narrow);
 
-        var tabs = SwarfTabs.Place(chain, settings, this);
+        var tabs = SwarfTabs.Place(chain, cut.Tube, settings, this);
         if (!tabs.HasValue) return Result<Toolpath>.Failure(tabs.Diagnostics);
 
         var stations = SwarfPasses.Build(cut, chain, settings, this, tabs.Value);

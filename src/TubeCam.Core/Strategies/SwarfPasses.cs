@@ -335,7 +335,7 @@ internal sealed class SwarfPasses
         var axis = (bottom - top).Unitize();
         if (_chain.LowerFaceAt(t) is { } lower)
             depth = Math.Min(depth, TipDisc.DeepestAbove(lower, top, axis, Radius, top.DistanceTo(bottom)));
-        if (_tabs is not null) depth = Math.Min(depth, _tabs.MaxDepth(t, top.DistanceTo(bottom)));
+        if (_tabs is not null) depth = Math.Min(depth, _tabs.MaxDepth(t, TipDisc.HighestInnerDepth(_cut.Tube, top, axis, Radius, top.DistanceTo(bottom))));
         return new ToolPose(top + axis * depth, axis);
     }
 
