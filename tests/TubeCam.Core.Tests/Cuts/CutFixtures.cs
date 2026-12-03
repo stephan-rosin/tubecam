@@ -93,22 +93,25 @@ public static class CutFixtures
         SideAt(0, -5, -Vector.YAxis),
     ], notch: true);
 
-    /// <summary>A slot of width 12 from x = 230 to 270 with round ends: two planes and two half cylinders.</summary>
-    public static WallFace[] Slot(int arcSamples = 128)
+    /// <summary>
+    /// A slot of width 2 × <paramref name="halfWidth"/> (12 by default) from x = 230 to 270 with round ends: two
+    /// planes and two half cylinders.
+    /// </summary>
+    public static WallFace[] Slot(int arcSamples = 128, double halfWidth = 6)
     {
         var sides = PlanarWindow(
         [
-            SideAt(0, 6, Vector.YAxis),
+            SideAt(0, halfWidth, Vector.YAxis),
             SideAt(270, 0, Vector.XAxis),
-            SideAt(0, -6, -Vector.YAxis),
+            SideAt(0, -halfWidth, -Vector.YAxis),
             SideAt(230, 0, -Vector.XAxis),
         ]);
         return
         [
             sides[0],
-            HalfCylinder(270, 6, Math.PI / 2, -Math.PI / 2, arcSamples),
+            HalfCylinder(270, halfWidth, Math.PI / 2, -Math.PI / 2, arcSamples),
             sides[2],
-            HalfCylinder(230, 6, -Math.PI / 2, -3 * Math.PI / 2, arcSamples),
+            HalfCylinder(230, halfWidth, -Math.PI / 2, -3 * Math.PI / 2, arcSamples),
         ];
     }
 
@@ -201,18 +204,18 @@ public static class CutFixtures
     public static TriangleMesh BoxWindowBody() => MeshFixtures.Box(200, 240, -10, 10, 10, 30);
 
     /// <summary>The Cut Body of <see cref="Slot"/>: a stadium prism, its arcs sampled on the exact circles.</summary>
-    public static TriangleMesh SlotBody(int arcSamples = 128)
+    public static TriangleMesh SlotBody(int arcSamples = 128, double halfWidth = 6)
     {
         var loop = new List<(double X, double Y)>();
         for (var i = 0; i <= arcSamples; i++)
         {
             var phi = Math.PI / 2 - Math.PI * i / arcSamples;
-            loop.Add((270 + 6 * Math.Cos(phi), 6 * Math.Sin(phi)));
+            loop.Add((270 + halfWidth * Math.Cos(phi), halfWidth * Math.Sin(phi)));
         }
         for (var i = 0; i <= arcSamples; i++)
         {
             var phi = -Math.PI / 2 - Math.PI * i / arcSamples;
-            loop.Add((230 + 6 * Math.Cos(phi), 6 * Math.Sin(phi)));
+            loop.Add((230 + halfWidth * Math.Cos(phi), halfWidth * Math.Sin(phi)));
         }
         return MeshFixtures.Prism(
             loop.Select(p => new Point(p.X, p.Y, 10)).ToList(),

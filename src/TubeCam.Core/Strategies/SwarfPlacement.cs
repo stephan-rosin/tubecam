@@ -21,6 +21,7 @@ internal readonly record struct OffsetRuling(Point Top, Point Bottom, bool OnRul
 /// </summary>
 /// <param name="Start">Chain parameter where the Corner begins (the sharp Corner's parameter, or the rounded face's start).</param>
 /// <param name="End">Chain parameter where it ends; equal to <paramref name="Start"/> for a sharp Corner.</param>
+/// <param name="Apex">The Corner's edge, or the middle Ruling of a rounded Corner, with the normals there.</param>
 internal sealed record InnerCorner(
     int FaceBefore,
     int FaceAfter,
@@ -30,13 +31,22 @@ internal sealed record InnerCorner(
     Point Location,
     SidePlanes Before,
     SidePlanes After,
-    Point OuterReference,
-    Point InnerReference)
+    SidePlanes Apex)
 {
     /// <summary>The cosine of the angle between the two sides' normals; near −1 the sides face each other.</summary>
     public double OuterCosine => Before.OuterNormal.Dot(After.OuterNormal);
 
     public double InnerCosine => Before.InnerNormal.Dot(After.InnerNormal);
+
+    /// <summary>Whether the sides face each other: the opening turns back on itself, like the round end of a slot.</summary>
+    public bool SidesFace
+    {
+        get
+        {
+            var cosine = Math.Min(OuterCosine, InnerCosine);
+            return cosine < 0 && 1 - cosine * cosine < SwarfPlacement.FacingSides;
+        }
+    }
 }
 
 /// <summary>A side of a Corner as two tangent planes, at the outer and at the inner end of its Ruling there.</summary>
@@ -69,8 +79,17 @@ internal sealed class SwarfPlacement
     /// <summary>How far an offset end may lie inside the other side of an inner Corner before the Corner takes over.</summary>
     private const double TrimSlack = 1e-6;
 
+    /// <summary>The least turn of a concave face that makes it a rounded Corner: the Cut model's angle tolerance.</summary>
+    private const double MinRoundedTurn = Math.PI / 180;
+
+    /// <summary>How much smaller than the offset a measured Corner radius may be and still let the tool through.</summary>
+    private const double RadiusSlack = 1e-3;
+
     /// <summary>How far beyond its ends an inner Corner looks for poses to trim, relative to the plain trim length.</summary>
     private const double TrimReach = 2;
+
+    /// <summary>Below this 1 − cos² of the angle between their normals, the two sides of an inner Corner face each other.</summary>
+    public const double FacingSides = 1e-3;
 
     private readonly CutChain _chain;
     private readonly double _radius;
@@ -127,17 +146,34 @@ internal sealed class SwarfPlacement
         var plain = TwoPointOffset(t, offset);
         foreach (var corner in InnerCorners)
         {
-            if (corner.Radius >= offset || !Near(corner, t, offset)) continue;
-            if (Violates(corner, plain, offset)) return CornerPose(corner, offset);
+            if (corner.Radius >= offset - RadiusSlack || !Near(corner, t, offset)) continue;
+            if (!Violates(corner, plain, offset)) continue;
+            return corner.SidesFace ? Centred(corner, plain, offset) : CornerPose(corner, offset);
         }
         return plain;
     }
 
     /// <summary>The axis touching both sides of the Corner at the given offset.</summary>
     public static OffsetRuling CornerPose(InnerCorner corner, double offset) => new(
-        Touching(corner.OuterReference, corner.Before.Outer, corner.Before.OuterNormal, corner.After.Outer, corner.After.OuterNormal, offset),
-        Touching(corner.InnerReference, corner.Before.Inner, corner.Before.InnerNormal, corner.After.Inner, corner.After.InnerNormal, offset),
+        Touching(corner.Apex.Outer, corner.Apex.OuterNormal, corner.Before.Outer, corner.Before.OuterNormal, corner.After.Outer, corner.After.OuterNormal, offset),
+        Touching(corner.Apex.Inner, corner.Apex.InnerNormal, corner.Before.Inner, corner.Before.InnerNormal, corner.After.Inner, corner.After.InnerNormal, offset),
         false);
+
+    /// <summary>
+    /// Between facing sides closer than twice the offset: the tool midway between them, moving along the opening,
+    /// up to where it backs off from the apex by the offset.
+    /// </summary>
+    private static OffsetRuling Centred(InnerCorner corner, OffsetRuling plain, double offset)
+    {
+        var top = Midway(plain.Top, corner.Before.Outer, corner.Before.OuterNormal, corner.After.Outer, corner.After.OuterNormal);
+        var bottom = Midway(plain.Bottom, corner.Before.Inner, corner.Before.InnerNormal, corner.After.Inner, corner.After.InnerNormal);
+        var limit = -offset + TrimSlack;
+        if (corner.Apex.OuterDistance(top) > limit || corner.Apex.InnerDistance(bottom) > limit) return CornerPose(corner, offset);
+        return new OffsetRuling(top, bottom, false);
+    }
+
+    private static Point Midway(Point p, Point a, Vector na, Point b, Vector nb) =>
+        p - (na - nb) * (((p - a).Dot(na) - (p - b).Dot(nb)) / 4);
 
     private OffsetRuling TwoPointOffset(double t, double offset)
     {
@@ -146,15 +182,20 @@ internal sealed class SwarfPlacement
     }
 
     /// <summary>
-    /// The point in the plane through <paramref name="reference"/> spanned by both normals that lies
-    /// <paramref name="offset"/> outside both side planes.
+    /// The point in the plane through the apex spanned by both side normals that lies <paramref name="offset"/>
+    /// outside both side planes.
     /// </summary>
-    private static Point Touching(Point reference, Point a, Vector na, Point b, Vector nb, double offset)
+    private static Point Touching(Point apex, Vector apexNormal, Point a, Vector na, Point b, Vector nb, double offset)
     {
         var c = na.Dot(nb);
+        var det = 1 - c * c;
+        // Facing sides (a U-turn narrower than twice the offset): no point lies the offset outside both, and the
+        // normals do not fix the place along the opening, so the tool backs off from the apex by the offset and
+        // stays midway between the sides.
+        var reference = det < FacingSides ? apex - apexNormal * offset : apex;
         var ra = -offset - (reference - a).Dot(na);
         var rb = -offset - (reference - b).Dot(nb);
-        var det = 1 - c * c;
+        if (det < FacingSides) return reference + (na - nb) * ((ra - rb) / 4);
         var alpha = (ra - c * rb) / det;
         var beta = (rb - c * ra) / det;
         return reference + na * alpha + nb * beta;
@@ -234,7 +275,10 @@ internal sealed class SwarfPlacement
             if (TurnsTowardsOpening(before.OuterNormal, after.OuterNormal, ruling.Direction))
                 inner.Add(new InnerCorner(
                     corner.FaceBefore, corner.FaceAfter, corner.Parameter, corner.Parameter, 0, ruling.PointAt(0.5),
-                    before, after, ruling.From, ruling.To));
+                    before, after,
+                    new SidePlanes(
+                        ruling.From, (before.OuterNormal + after.OuterNormal).Unitize(),
+                        ruling.To, (before.InnerNormal + after.InnerNormal).Unitize())));
             else
                 outer.Add(new OuterCorner(corner.Parameter, ruling, before, after));
         }
@@ -279,12 +323,13 @@ internal sealed class SwarfPlacement
             }
             var after = chain.RulingAt(face.End);
             turn += SignedTurn(previousNormal, chain.NormalAt(face.End, 0.5), after.Direction);
-            if (turn <= 1e-6) continue;
+            if (turn <= MinRoundedTurn) continue;
 
-            var middle = chain.RulingAt((face.Start + face.End) / 2);
+            var middle = (face.Start + face.End) / 2;
             yield return new InnerCorner(
-                cornerBefore.FaceBefore, cornerAfter.FaceAfter, face.Start, face.End, length / turn, middle.PointAt(0.5),
-                SideBefore(chain, face.Start), SideAfter(chain, face.End), middle.From, middle.To);
+                cornerBefore.FaceBefore, cornerAfter.FaceAfter, face.Start, face.End, length / turn,
+                chain.RulingAt(middle).PointAt(0.5), SideBefore(chain, face.Start), SideAfter(chain, face.End),
+                SideAfter(chain, middle));
         }
     }
 

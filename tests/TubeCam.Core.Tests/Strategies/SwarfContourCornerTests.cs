@@ -139,4 +139,64 @@ public class SwarfContourCornerTests
             Assert.That(result.Value.Gouges, Is.Empty);
         });
     }
+
+    [Test]
+    public void A_slot_narrower_than_the_tool_diameter_is_an_error_naming_the_place()
+    {
+        var result = Plan(CutOf(SlotPart, Slot(halfWidth: 2.5)));
+
+        Assert.That(result.HasValue, Is.False);
+        var error = result.Diagnostics.Single();
+        Assert.Multiple(() =>
+        {
+            Assert.That(error.Severity, Is.EqualTo(Severity.Error));
+            Assert.That(error.Message, Does.Contain("narrower than the tool diameter of 6 mm").And.Contain("Wall Face"));
+            Assert.That(error.Message, Does.Contain("about 5 mm"));
+            Assert.That(error.Location, Is.Not.Null);
+            Assert.That(Math.Abs(error.Location!.Value.Y), Is.LessThanOrEqualTo(2.5 + 1e-6));
+            Assert.That(error.Location!.Value.X, Is.InRange(227.5 - 1e-6, 272.5 + 1e-6));
+        });
+    }
+
+    [Test]
+    public void A_box_window_narrower_than_the_tool_diameter_is_an_error_naming_the_place()
+    {
+        var narrow = PlanarWindow(
+        [
+            SideAt(200, 0, -Vector.XAxis),
+            SideAt(0, 2.5, Vector.YAxis),
+            SideAt(240, 0, Vector.XAxis),
+            SideAt(0, -2.5, -Vector.YAxis),
+        ]);
+
+        var result = Plan(CutOf(BoxWindowPart, narrow));
+
+        Assert.That(result.HasValue, Is.False);
+        var error = result.Diagnostics.Single();
+        Assert.Multiple(() =>
+        {
+            Assert.That(error.Severity, Is.EqualTo(Severity.Error));
+            Assert.That(error.Message, Does.Contain("narrower than the tool diameter").And.Contain("about 5 mm"));
+            Assert.That(error.Message, Does.Match("Wall Face [0-3]"));
+            Assert.That(Math.Abs(error.Location!.Value.Y), Is.LessThanOrEqualTo(2.5 + 1e-6));
+            Assert.That(error.Location!.Value.X, Is.InRange(200 - 1e-6, 240 + 1e-6));
+        });
+    }
+
+    [Test]
+    public void A_slot_slightly_wider_than_the_tool_is_machined_without_Gouges()
+    {
+        // The roughing offset (tool radius plus Wall Allowance) does not fit around the round ends: there the
+        // roughing Passes stay midway between the straight faces.
+        var part = new Lazy<Part>(() => PartOf(SlotBody(halfWidth: 3.1)));
+
+        var result = Plan(CutOf(part, Slot(halfWidth: 3.1)));
+
+        Assert.That(result.HasValue, Is.True, string.Join("; ", result.Diagnostics.Select(d => d.Message)));
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.Diagnostics, Is.Empty);
+            Assert.That(result.Value.Gouges, Is.Empty);
+        });
+    }
 }
