@@ -15,12 +15,6 @@ internal readonly record struct Station(ToolPose Pose, MotionType Motion);
 /// </summary>
 internal sealed class SwarfRoughing
 {
-    /// <summary>Sampling step along the chain before thinning (millimetres).</summary>
-    private const double SampleStep = 0.05;
-
-    /// <summary>Distance before a face boundary at which the face's own last Ruling is sampled.</summary>
-    private const double BoundaryOffset = 1e-7;
-
     /// <summary>How far a chain end Ruling may lie from a Tube end face and still be a notch end (millimetres).</summary>
     private const double EndFaceTolerance = 0.01;
 
@@ -30,6 +24,7 @@ internal sealed class SwarfRoughing
     private readonly Cut _cut;
     private readonly CutChain _chain;
     private readonly OperationSettings _settings;
+    private readonly SwarfPlacement _placement;
     private readonly int _passCount;
     private readonly double _rampSlope;
     private readonly List<Station> _stations = [];
@@ -41,7 +36,8 @@ internal sealed class SwarfRoughing
         _cut = cut;
         _chain = chain;
         _settings = settings;
-        var longest = Parameters(chain).Max(t => chain.RulingAt(t).Length);
+        _placement = new SwarfPlacement(chain, settings.Tool.Radius);
+        var longest = _placement.Parameters().Max(t => chain.RulingAt(t).Length);
         _passCount = Math.Max(1, (int)Math.Ceiling(longest / maxDepthStep - 1e-9));
         _rampSlope = Math.Tan(settings.Linking.RampAngle);
     }
@@ -103,7 +99,7 @@ internal sealed class SwarfRoughing
     /// </summary>
     private void Open(int sign)
     {
-        var forward = Parameters(_chain).ToList();
+        var forward = _placement.Parameters().ToList();
         var path = sign < 0 ? Enumerable.Reverse(forward).ToList() : forward;
         for (var n = 0; ; n++)
         {
@@ -187,8 +183,8 @@ internal sealed class SwarfRoughing
 
     private (Point Top, Point Bottom) OffsetRuling(double t)
     {
-        var ruling = _chain.RulingAt(t);
-        return (ruling.From - _chain.NormalAt(t, 0) * Radius, ruling.To - _chain.NormalAt(t, 1) * Radius);
+        var placed = _placement.Place(t, Radius);
+        return (placed.Top, placed.Bottom);
     }
 
     private double EngagedLength(double t)
@@ -242,7 +238,7 @@ internal sealed class SwarfRoughing
             return u - length * Math.Floor(u / length);
         }
 
-        var loop = Parameters(_chain).Append(start)
+        var loop = _placement.Parameters().Append(start)
             .Select(t => (Travel: t == start ? 0 : Travel(t), T: t))
             .Where(p => p.T == start || p.Travel > 0)
             .OrderBy(p => p.Travel)
@@ -251,23 +247,5 @@ internal sealed class SwarfRoughing
             .ToList();
         loop.Add(start);
         return loop;
-    }
-
-    /// <summary>
-    /// Chain parameters from 0 to the end, densely and at both sides of every face boundary, so a Corner is
-    /// sampled at the last Ruling of the face before it and the first of the face after it. A closed chain stops
-    /// just before its end, which is its start again.
-    /// </summary>
-    private static IEnumerable<double> Parameters(CutChain chain)
-    {
-        var count = (int)Math.Ceiling(chain.Length / SampleStep);
-        var last = chain.IsClosed ? count - 1 : count;
-        var parameters = Enumerable.Range(0, last + 1).Select(k => chain.Length * k / count).ToList();
-        foreach (var face in chain.Faces)
-        {
-            parameters.Add(face.Start);
-            if (face.End - face.Start > 2 * BoundaryOffset) parameters.Add(face.End - BoundaryOffset);
-        }
-        return parameters.Order().Distinct();
     }
 }

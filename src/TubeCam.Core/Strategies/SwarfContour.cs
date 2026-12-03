@@ -40,6 +40,7 @@ public sealed record SwarfContour : IStrategy
         var entries = new Linker(cut.Tube, settings).Segment(Entries(stations, settings));
         var gouges = GougeCheck.Find(entries.Select(e => e.Plane).ToList(), part, settings.Tool, settings.GougeTolerance);
         var diagnostics = chainResult.Diagnostics.ToList();
+        diagnostics.AddRange(SwarfChecks.InnerCorners(new SwarfPlacement(chain, settings.Tool.Radius), settings.Tool));
         if (gouges.Count > 0) diagnostics.Add(ToolpathErrors.Gouges(gouges));
         return Result<Toolpath>.Success(new Toolpath(entries, settings, [cut], gouges), diagnostics);
     }
