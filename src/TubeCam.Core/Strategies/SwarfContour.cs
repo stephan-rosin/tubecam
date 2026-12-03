@@ -1,6 +1,7 @@
 using TubeCam.Core.Cuts;
 using TubeCam.Core.Diagnostics;
 using TubeCam.Core.Geometry;
+using TubeCam.Core.Linking;
 using TubeCam.Core.Toolpaths;
 
 namespace TubeCam.Core.Strategies;
@@ -34,7 +35,8 @@ public sealed record SwarfContour : IStrategy
         var poses = Parameters(chain).Reverse().Select(t => FullDepthPose(chain, t, settings.Tool.Radius)).ToList();
         if (chain.IsClosed) poses.Add(poses[0]);
         var planes = settings.PlaneBuilder.Build(settings.Density.Thin(poses));
-        var entries = planes.Select(p => new ToolpathEntry(p, MotionType.Feed, settings.FeedRate));
+        var pass = planes.Select(p => new ToolpathEntry(p, MotionType.Feed, settings.FeedRate)).ToList();
+        var entries = new Linker(cut.Tube, settings).Segment(pass);
         return Result<Toolpath>.Success(new Toolpath(entries, settings, [cut]), chainResult.Diagnostics);
     }
 

@@ -34,6 +34,10 @@ public class SwarfContourTests
         return result.Value;
     }
 
+    /// <summary>The entries in the material: the Pass, reached by the Approach's plunge, without Approach and Retract.</summary>
+    private static List<ToolpathEntry> PassEntries(Toolpath toolpath) =>
+        toolpath.Entries.Where(e => e.Motion is MotionType.Plunge or MotionType.Feed).ToList();
+
     /// <summary>A window whose four sides lean outward by a draft, so Rulings are not vertical.</summary>
     private static Side[] DraftedSides() =>
     [
@@ -63,7 +67,7 @@ public class SwarfContourTests
         var cut = CutOf(PlanarWindow(DraftedSides()));
         var chain = cut.Chain().Value;
 
-        var planes = Plan(cut).Entries.Select(e => e.Plane).ToList();
+        var planes = PassEntries(Plan(cut)).Select(e => e.Plane).ToList();
 
         Assert.Multiple(() =>
         {
@@ -86,7 +90,7 @@ public class SwarfContourTests
         var cut = CutOf(PlanarWindow(sides));
         var chain = cut.Chain().Value;
 
-        var planes = Plan(cut).Entries.Select(e => e.Plane).ToList();
+        var planes = PassEntries(Plan(cut)).Select(e => e.Plane).ToList();
 
         Assert.Multiple(() =>
         {
@@ -125,18 +129,18 @@ public class SwarfContourTests
     {
         var cut = CutOf(BoxWindow());
 
-        var toolpath = Plan(cut, Settings(feed: 900));
+        var pass = PassEntries(Plan(cut, Settings(feed: 900)));
 
         Assert.Multiple(() =>
         {
-            Assert.That(toolpath.Entries.Select(e => e.Motion), Is.All.EqualTo(MotionType.Feed));
-            Assert.That(toolpath.Entries.Select(e => e.FeedRate), Is.All.EqualTo(900));
-            Assert.That(toolpath.Entries[0].Plane.Origin.IsEqualTo(toolpath.Entries[^1].Plane.Origin, 1e-9), Is.True);
+            Assert.That(pass.Skip(1).Select(e => e.Motion), Is.All.EqualTo(MotionType.Feed));
+            Assert.That(pass.Skip(1).Select(e => e.FeedRate), Is.All.EqualTo(900));
+            Assert.That(pass[0].Plane.Origin.IsEqualTo(pass[^1].Plane.Origin, 1e-9), Is.True);
             // Seen from above, the tip winds exactly once around the window centre (220, 0).
-            var angles = toolpath.Entries.Select(e => Math.Atan2(e.Plane.Origin.Y, e.Plane.Origin.X - 220)).ToList();
+            var angles = pass.Select(e => Math.Atan2(e.Plane.Origin.Y, e.Plane.Origin.X - 220)).ToList();
             var winding = angles.Zip(angles.Skip(1)).Sum(p => Math.IEEERemainder(p.Second - p.First, 2 * Math.PI));
             Assert.That(Math.Abs(winding), Is.EqualTo(2 * Math.PI).Within(1e-9));
-            Assert.That(toolpath.Entries.Select(e => e.Plane.Origin.Z), Is.All.LessThan(InnerRadius + 1e-6));
+            Assert.That(pass.Select(e => e.Plane.Origin.Z), Is.All.LessThan(InnerRadius + 1e-6));
         });
     }
 
@@ -172,6 +176,84 @@ public class SwarfContourTests
                 Assert.That(a.ZAxis.AngleTo(b.ZAxis), Is.LessThanOrEqualTo(density.MaxAngleStep));
                 Assert.That(a.Origin.DistanceTo(b.Origin), Is.GreaterThanOrEqualTo(density.MinPointSpacing - 1e-9));
             }
+        });
+    }
+
+    [Test]
+    public void The_Toolpath_starts_and_ends_on_the_Retract_Surface_with_Approach_and_Retract_along_the_tool_axis()
+    {
+        var toolpath = Plan(CutOf(PlanarWindow(DraftedSides())));
+        var entries = toolpath.Entries;
+        var tube = toolpath.Cuts.Single().Tube;
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(entries.Take(3).Select(e => e.Motion), Is.EqualTo(new[] { MotionType.Rapid, MotionType.Rapid, MotionType.Plunge }));
+            Assert.That(entries.TakeLast(2).Select(e => e.Motion), Is.EqualTo(new[] { MotionType.Retract, MotionType.Rapid }));
+            Assert.That(entries.Skip(3).SkipLast(2).Select(e => e.Motion), Is.All.EqualTo(MotionType.Feed));
+            Assert.That(tube.Outer.SignedDistance(entries[0].Plane.Origin), Is.EqualTo(80).Within(1e-6));
+            Assert.That(tube.Outer.SignedDistance(entries[^1].Plane.Origin), Is.EqualTo(80).Within(1e-6));
+            var first = entries[2].Plane;
+            var last = entries[^3].Plane;
+            Assert.That((first.Origin - entries[0].Plane.Origin).Unitize().IsEqualTo(first.ZAxis, 1e-9), Is.True);
+            Assert.That((entries[^1].Plane.Origin - last.Origin).Unitize().IsEqualTo(-last.ZAxis, 1e-9), Is.True);
+        });
+    }
+
+    [Test]
+    public void Every_entry_carries_the_feed_rate_of_its_motion_type()
+    {
+        var settings = Settings(feed: 1000) with { Linking = new LinkingSettings { RapidFeedRate = 4000, RetractFeedRate = 700 } };
+
+        var toolpath = Plan(CutOf(BoxWindow()), settings);
+
+        var expected = new Dictionary<MotionType, double>
+        {
+            [MotionType.Rapid] = 4000,
+            [MotionType.Plunge] = 500,
+            [MotionType.Feed] = 1000,
+            [MotionType.Retract] = 700,
+        };
+        Assert.That(toolpath.Entries.Select(e => e.FeedRate), Is.EqualTo(toolpath.Entries.Select(e => expected[e.Motion])));
+    }
+
+    [TestCase(20, 20)]
+    [TestCase(15, 20)]
+    public void A_Retract_Distance_not_larger_than_the_Safety_Distance_is_an_error(double retract, double safety)
+    {
+        var settings = Settings() with { Linking = new LinkingSettings { RetractDistance = retract, SafetyDistance = safety } };
+
+        var result = new SwarfContour { MaxDepthStep = 2 }.Plan(CutOf(BoxWindow()), settings);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.HasValue, Is.False);
+            var error = result.Diagnostics.Single();
+            Assert.That(error.Severity, Is.EqualTo(Severity.Error));
+            Assert.That(error.Message, Does.Contain("Retract Distance").And.Contain("Safety Distance").And.Contain("larger"));
+        });
+    }
+
+    [TestCase("Safety Distance")]
+    [TestCase("Plunge Feed Rate")]
+    [TestCase("Retract Feed Rate")]
+    [TestCase("Rapid Feed Rate")]
+    public void Non_positive_linking_inputs_are_refused_naming_the_input(string input)
+    {
+        var linking = input switch
+        {
+            "Safety Distance" => new LinkingSettings { SafetyDistance = 0 },
+            "Plunge Feed Rate" => new LinkingSettings { PlungeFeedRate = 0 },
+            "Retract Feed Rate" => new LinkingSettings { RetractFeedRate = -1 },
+            _ => new LinkingSettings { RapidFeedRate = 0 },
+        };
+
+        var result = new SwarfContour { MaxDepthStep = 2 }.Plan(CutOf(BoxWindow()), Settings() with { Linking = linking });
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.HasValue, Is.False);
+            Assert.That(result.Diagnostics.Single().Message, Does.StartWith(input));
         });
     }
 

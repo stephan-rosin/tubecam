@@ -31,12 +31,28 @@ public sealed record OperationSettings
 
     public PlaneBuilder PlaneBuilder => new(RobotPosition, RollOffset);
 
+    /// <summary>Plunge Feed Rate in mm/min, 50 % of the Feed Rate unless set.</summary>
+    public double PlungeFeedRate => Linking.PlungeFeedRate ?? FeedRate / 2;
+
+    /// <summary>Retract Feed Rate in mm/min, the Feed Rate unless set.</summary>
+    public double RetractFeedRate => Linking.RetractFeedRate ?? FeedRate;
+
+    /// <summary>The feed rate (mm/min) that belongs to <paramref name="motion"/>.</summary>
+    public double FeedRateFor(MotionType motion) => motion switch
+    {
+        MotionType.Rapid => Linking.RapidFeedRate,
+        MotionType.Plunge => PlungeFeedRate,
+        MotionType.Retract => RetractFeedRate,
+        _ => FeedRate,
+    };
+
     /// <summary>Errors for settings no strategy can work with.</summary>
     public IReadOnlyList<Diagnostic> Validate()
     {
         var errors = new List<Diagnostic>();
         if (!(SpindleSpeed > 0)) errors.Add(ToolpathErrors.NotPositive("Spindle Speed", SpindleSpeed));
         if (!(FeedRate > 0)) errors.Add(ToolpathErrors.NotPositive("Feed Rate", FeedRate));
+        errors.AddRange(Linking.Validate());
         return errors;
     }
 }
@@ -55,4 +71,18 @@ public sealed record LinkingSettings
     public double? RetractFeedRate { get; init; }
 
     public double RapidFeedRate { get; init; } = 5000;
+
+    /// <summary>Errors for values Approach, Retract and Links cannot work with.</summary>
+    public IReadOnlyList<Diagnostic> Validate()
+    {
+        var errors = new List<Diagnostic>();
+        if (!(RetractDistance > 0)) errors.Add(ToolpathErrors.NotPositive("Retract Distance", RetractDistance));
+        if (!(SafetyDistance > 0)) errors.Add(ToolpathErrors.NotPositive("Safety Distance", SafetyDistance));
+        if (RetractDistance > 0 && SafetyDistance > 0 && RetractDistance <= SafetyDistance)
+            errors.Add(ToolpathErrors.RetractNotAboveSafety(RetractDistance, SafetyDistance));
+        if (PlungeFeedRate is { } plunge && !(plunge > 0)) errors.Add(ToolpathErrors.NotPositive("Plunge Feed Rate", plunge));
+        if (RetractFeedRate is { } retract && !(retract > 0)) errors.Add(ToolpathErrors.NotPositive("Retract Feed Rate", retract));
+        if (!(RapidFeedRate > 0)) errors.Add(ToolpathErrors.NotPositive("Rapid Feed Rate", RapidFeedRate));
+        return errors;
+    }
 }

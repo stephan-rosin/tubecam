@@ -13,6 +13,11 @@ public sealed class SwarfContourComponent : OperationComponent
     private const string ChordTolerance = "Chord Tolerance";
     private const string MaxAngleStep = "Max Angle Step";
     private const string MinPointSpacing = "Min Point Spacing";
+    private const string RetractDistance = "Retract Distance";
+    private const string SafetyDistance = "Safety Distance";
+    private const string PlungeFeedRate = "Plunge Feed Rate";
+    private const string RetractFeedRate = "Retract Feed Rate";
+    private const string RapidFeedRate = "Rapid Feed Rate";
 
     private static readonly OptionalInput[] Optionals =
     [
@@ -24,6 +29,14 @@ public sealed class SwarfContourComponent : OperationComponent
             "Largest tool-axis change between neighbouring Toolpath Planes in degrees; default 2"),
         OptionalInput.Number(MinPointSpacing, "PS",
             "Smallest distance between Toolpath Planes in mm unless the axis step forces one; default 1.0, at least 0.5"),
+        OptionalInput.Number(RetractDistance, "RD",
+            "Distance of the Retract Surface from the Tube's outer surface along the Wall Normal in mm; default 80"),
+        OptionalInput.Number(SafetyDistance, "SD",
+            "Distance before the material, along the tool axis, where rapid switches to plunge or retract feed in mm; " +
+            "default 20, must be smaller than Retract Distance"),
+        OptionalInput.Number(PlungeFeedRate, "PF", "Feed rate into the material in mm/min; default 50 % of Feed Rate"),
+        OptionalInput.Number(RetractFeedRate, "RF", "Feed rate out of the material in mm/min; default Feed Rate"),
+        OptionalInput.Number(RapidFeedRate, "QF", "Feed rate of rapid moves in mm/min; default 5000"),
     ];
 
     public SwarfContourComponent()
@@ -78,6 +91,7 @@ public sealed class SwarfContourComponent : OperationComponent
             Optional(da, MinPointSpacing, defaults.MinPointSpacing));
         if (!TryGetValue(density, out var pointDensity)) return;
 
+        var linking = new LinkingSettings();
         var settings = new OperationSettings
         {
             Tool = tool.Value,
@@ -86,8 +100,23 @@ public sealed class SwarfContourComponent : OperationComponent
             RobotPosition = RhinoConvert.ToCore(robot),
             RollOffset = Optional(da, RollOffset, 0.0) * Math.PI / 180,
             Density = pointDensity,
+            Linking = new LinkingSettings
+            {
+                RetractDistance = Optional(da, RetractDistance, linking.RetractDistance),
+                SafetyDistance = Optional(da, SafetyDistance, linking.SafetyDistance),
+                PlungeFeedRate = OptionalOrNull(da, PlungeFeedRate),
+                RetractFeedRate = OptionalOrNull(da, RetractFeedRate),
+                RapidFeedRate = Optional(da, RapidFeedRate, linking.RapidFeedRate),
+            },
         };
         var strategy = new SwarfContour { MaxDepthStep = maxDepthStep };
         if (TryGetValue(strategy.Plan(cut.Value, settings), out var toolpath)) da.SetData(0, new ToolpathGoo(toolpath));
+    }
+
+    /// <summary>Null when the input is absent or empty, so the default can depend on other inputs.</summary>
+    private double? OptionalOrNull(IGH_DataAccess da, string name)
+    {
+        var value = Optional(da, name, double.NaN);
+        return double.IsNaN(value) ? null : value;
     }
 }
