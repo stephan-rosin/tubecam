@@ -37,6 +37,9 @@ public sealed record OperationSettings
     /// <summary>Retract Feed Rate in mm/min, the Feed Rate unless set.</summary>
     public double RetractFeedRate => Linking.RetractFeedRate ?? FeedRate;
 
+    /// <summary>Lead Length in mm, the tool diameter unless set.</summary>
+    public double LeadLength => Linking.LeadLength ?? Tool.Diameter;
+
     /// <summary>The feed rate (mm/min) that belongs to <paramref name="motion"/>.</summary>
     public double FeedRateFor(MotionType motion) => motion switch
     {
@@ -79,6 +82,11 @@ public sealed record LinkingSettings
     /// </summary>
     public double RampAngle { get; init; } = 3 * Math.PI / 180;
 
+    /// <summary>
+    /// Travel (mm) over which a Lead In blends onto the Wall Face and a Lead Out off it; null means the tool diameter.
+    /// </summary>
+    public double? LeadLength { get; init; }
+
     /// <summary>Errors for values Approach, Retract and Links cannot work with.</summary>
     public IReadOnlyList<Diagnostic> Validate()
     {
@@ -91,6 +99,7 @@ public sealed record LinkingSettings
         if (RetractFeedRate is { } retract && !(retract > 0)) errors.Add(ToolpathErrors.NotPositive("Retract Feed Rate", retract));
         if (!(RapidFeedRate > 0)) errors.Add(ToolpathErrors.NotPositive("Rapid Feed Rate", RapidFeedRate));
         if (!(RampAngle > 0 && RampAngle <= Math.PI / 2 + 1e-12)) errors.Add(ToolpathErrors.RampAngleOutOfRange(RampAngle));
+        if (LeadLength is { } lead && !(lead > 0)) errors.Add(ToolpathErrors.NotPositive("Lead Length", lead));
         return errors;
     }
 }
