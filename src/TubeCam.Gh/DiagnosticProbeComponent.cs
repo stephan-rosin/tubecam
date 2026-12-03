@@ -18,6 +18,9 @@ public class DiagnosticProbeComponent : TubeCamComponent
 
     public override Guid ComponentGuid => new("3f4e3e87-4589-43f5-aae0-c40ff5d8cc16");
 
+    // Kept loadable so definitions that still contain it open, but off the toolbar now that real components exist.
+    public override GH_Exposure Exposure => GH_Exposure.hidden;
+
     protected override System.Drawing.Bitmap? Icon => null;
 
     protected override void RegisterInputParams(GH_InputParamManager pManager)
