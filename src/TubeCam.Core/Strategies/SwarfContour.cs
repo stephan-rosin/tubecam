@@ -35,6 +35,12 @@ public sealed record SwarfContour : IStrategy
     /// <summary>How far the tip passes the inner boundary along the extended Ruling on the last Pass (millimetres).</summary>
     public double Overrun { get; init; } = 1;
 
+    /// <summary>
+    /// The Wall Faces to machine, by index: a chain of side-by-side faces, open or closed, in any order. Null or
+    /// empty machines all Wall Faces, which a Cut with stacked Wall Faces refuses.
+    /// </summary>
+    public IReadOnlyList<int>? WallFaceIndices { get; init; }
+
     /// <summary>Feed rate of the Finishing Pass with its Lead In/Out and overlap (mm/min); null means the Feed Rate.</summary>
     public double? FinishingFeedRate { get; init; }
 
@@ -65,7 +71,7 @@ public sealed record SwarfContour : IStrategy
 
         if (cut.Part is not { } part) return Result<Toolpath>.Failure(ToolpathErrors.NoPart);
 
-        var chainResult = cut.Chain();
+        var chainResult = cut.Chain(WallFaceIndices ?? []);
         if (!chainResult.HasValue) return Result<Toolpath>.Failure(chainResult.Diagnostics);
         var chain = chainResult.Value;
 
