@@ -26,6 +26,8 @@ internal sealed class ClearingGrid
         Allowed = new double[count];
         DiscTop = new double[count];
         DiscBottom = new double[count];
+        MaterialTop = new double[count];
+        MaterialBottom = new double[count];
     }
 
     /// <summary>Origin at the Cut centre, Z the Tool Axis into the material.</summary>
@@ -56,6 +58,12 @@ internal sealed class ClearingGrid
     /// <summary>The deepest Tube material of the near wall under the tool disc; negative infinity when there is none.</summary>
     public double[] DiscBottom { get; }
 
+    /// <summary>The shallowest Tube material on the axis line through the position; positive infinity when there is none.</summary>
+    public double[] MaterialTop { get; }
+
+    /// <summary>The deepest near-wall Tube material on the axis line through the position; negative infinity when there is none.</summary>
+    public double[] MaterialBottom { get; }
+
     public int Index(int i, int j) => j * CountU + i;
 
     public (double U, double V) At(int index) => (U0 + index % CountU * Spacing, V0 + index / CountU * Spacing);
@@ -85,8 +93,8 @@ internal sealed class ClearingGrid
         var grid = new ClearingGrid(frame, spacing, u0, v0, countU, countV);
 
         var count = countU * countV;
-        var top = new double[count];
-        var bottom = new double[count];
+        var top = grid.MaterialTop;
+        var bottom = grid.MaterialBottom;
         Parallel.For(0, count, index =>
         {
             var (u, v) = grid.At(index);
