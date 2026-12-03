@@ -40,6 +40,22 @@ public static class CutErrors
         $"Wall Face {wallFace} does not run through the whole wall from the outer to the inner surface. " +
         "Wall Faces stacked through the wall are not supported yet.");
 
+    public static Diagnostic SelectionRequired => Diagnostic.Error(
+        "The Cut has Wall Faces stacked through the wall (Wall Kinks). Select a chain of side-by-side Wall Faces " +
+        "by index for each Swarf Contour, e.g. the outer faces in one operation and the lower faces in another.");
+
+    public static Diagnostic NotAChain(IReadOnlyList<int> wallFaces) => Diagnostic.Error(
+        $"Wall Faces {string.Join(", ", wallFaces)} do not form a chain of side-by-side neighbours. Select faces " +
+        "that follow each other around the opening, open or closed, each once and none stacked on another.");
+
+    public static Diagnostic NotOuterClear(int wallFace, Point location) => Diagnostic.Error(
+        $"Wall Face {wallFace} is not Outer Clear: its Rulings, extended beyond its outer boundary, run into the " +
+        "Part, so the tool shank would cut it. Remodel the face so its Rulings exit clear of the Part.",
+        location);
+
+    public static Diagnostic UnknownWallFace(int wallFace, int count) => Diagnostic.Error(
+        $"There is no Wall Face {wallFace}; the Cut has Wall Faces 0 to {count - 1}.");
+
     /// <summary>The diagnostic with the Cut Body it belongs to named in front.</summary>
     public static Diagnostic ForCutBody(int cutBody, Diagnostic diagnostic) =>
         diagnostic with { Message = $"Cut Body {cutBody}: {diagnostic.Message}" };

@@ -48,4 +48,32 @@ public static class MeshFixtures
         }
         return new TriangleMesh(vertices, faces);
     }
+
+    /// <summary>
+    /// A closed mesh through loops with the same number of points (no repeated end point), stacked from the first
+    /// to the last; the first and last loop are convex caps. Side quads join point k of neighbouring loops.
+    /// </summary>
+    public static TriangleMesh Loft(params IReadOnlyList<Point>[] loops)
+    {
+        var n = loops[0].Count;
+        var vertices = loops.SelectMany(l => l).ToList();
+        var faces = new List<(int, int, int)>();
+        for (var level = 0; level + 1 < loops.Length; level++)
+        {
+            var (b, t) = (level * n, (level + 1) * n);
+            for (var k = 0; k < n; k++)
+            {
+                var next = (k + 1) % n;
+                faces.Add((b + k, b + next, t + next));
+                faces.Add((b + k, t + next, t + k));
+            }
+        }
+        var top = (loops.Length - 1) * n;
+        for (var k = 1; k < n - 1; k++)
+        {
+            faces.Add((0, k + 1, k));
+            faces.Add((top, top + k, top + k + 1));
+        }
+        return new TriangleMesh(vertices, faces);
+    }
 }

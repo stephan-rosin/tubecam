@@ -2,8 +2,15 @@ using TubeCam.Core.Geometry;
 
 namespace TubeCam.Core.Cuts;
 
-/// <summary>A Wall Face in a chain and the range of the chain parameter it covers.</summary>
-public sealed record ChainFace(int Index, double Start, double End);
+/// <summary>A Wall Face in a chain, the range of the chain parameter it covers and its clearance flags.</summary>
+public sealed record ChainFace(int Index, double Start, double End)
+{
+    /// <summary>Whether its Rulings, extended beyond its outer boundary, leave the Tube without entering the Part.</summary>
+    public bool IsOuterClear { get; init; } = true;
+
+    /// <summary>Whether its Rulings, extended beyond its inner boundary, leave the wall without entering the Part.</summary>
+    public bool IsInnerClear { get; init; } = true;
+}
 
 /// <summary>An edge between two side-by-side Wall Faces of a chain, at chain parameter <see cref="Parameter"/>.</summary>
 public sealed record Corner(int FaceBefore, int FaceAfter, double Parameter, Line Ruling, bool IsSharp);
@@ -22,7 +29,9 @@ public sealed class CutChain
         _faces = faces.ToArray();
         IsClosed = isClosed;
         Length = _faces[^1].End;
-        Faces = _faces.Select(f => new ChainFace(f.Index, f.Start, f.End)).ToArray();
+        Faces = _faces
+            .Select(f => new ChainFace(f.Index, f.Start, f.End) { IsOuterClear = f.OuterClear, IsInnerClear = f.InnerClear })
+            .ToArray();
         OuterBoundary = Boundary(f => f.Outer);
         InnerBoundary = Boundary(f => f.Inner);
         Corners = FindCorners(cornerAngleTolerance);
@@ -64,6 +73,19 @@ public sealed class CutChain
     {
         var (face, k, _) = Locate(t);
         return face.NormalAt(k, along);
+    }
+
+    /// <summary>
+    /// Where the face at <paramref name="t"/> is not Inner Clear: the Wall Face below the Wall Kink at the inner end
+    /// of the Ruling, as its tangent plane there with the normal pointing into the Part. Null where the face is Inner
+    /// Clear.
+    /// </summary>
+    public Plane? LowerFaceAt(double t)
+    {
+        var (face, k, f) = Locate(t);
+        if (face.LowerFaces is not { } planes) return null;
+        var (a, b) = (planes[k], planes[k + 1]);
+        return Plane.FromNormal(Point.Interpolate(a.Origin, b.Origin, f), (a.ZAxis * (1 - f) + b.ZAxis * f).Unitize());
     }
 
     /// <summary>The chain parameter of the point on the outer boundary closest to <paramref name="point"/>.</summary>
@@ -129,9 +151,89 @@ internal sealed class FaceRulings
 
     public int Index { get; }
     public IReadOnlyList<Point> Outer { get; }
+    public bool OuterClear { get; private set; } = true;
+    public bool InnerClear { get; private set; } = true;
+
+    /// <summary>Per Ruling, the tangent plane of the face below the Wall Kink at its inner end; null when Inner Clear.</summary>
+    public Plane[]? LowerFaces { get; private set; }
+
+    /// <summary>Faces stacked above the outer boundary, across a Wall Kink.</summary>
+    public List<FaceRulings> AboveOuter { get; } = [];
+
+    /// <summary>Faces stacked below the inner boundary, across a Wall Kink.</summary>
+    public List<FaceRulings> BelowInner { get; } = [];
     public IReadOnlyList<Point> Inner { get; }
     public double Start { get; }
     public double End { get; }
+
+    /// <summary>The same Rulings and flags starting at chain parameter <paramref name="start"/>.</summary>
+    public FaceRulings WithStart(double start) => new(Index, Outer, Inner, start)
+    {
+        OuterClear = OuterClear,
+        InnerClear = InnerClear,
+        LowerFaces = LowerFaces,
+    };
+
+    /// <summary>
+    /// Sets the clearance flags. A Ruling extended beyond a Wall Kink runs along the face on the other side of it
+    /// for about that face's Ruling length; it enters the Part by that length times the share of its direction
+    /// along that face's normal into the Part. Within <paramref name="tolerance"/> it counts as clear.
+    /// </summary>
+    public void Classify(double tolerance)
+    {
+        if (AboveOuter.Count > 0)
+            OuterClear = Enumerable.Range(0, Outer.Count).All(k => Beyond(k, outer: true).Penetration <= tolerance);
+        if (BelowInner.Count > 0)
+        {
+            var beyond = Enumerable.Range(0, Outer.Count).Select(k => Beyond(k, outer: false)).ToList();
+            InnerClear = beyond.All(b => b.Penetration <= tolerance);
+            if (!InnerClear) LowerFaces = beyond.Select(b => b.Plane).ToArray();
+        }
+    }
+
+    private (double Penetration, Plane Plane) Beyond(int k, bool outer)
+    {
+        var (from, to) = outer ? (Inner[k], Outer[k]) : (Outer[k], Inner[k]);
+        var (face, segment, fraction, point) = (outer ? AboveOuter : BelowInner)
+            .Select(f => (Face: f, Nearest: Nearest(outer ? f.Inner : f.Outer, to)))
+            .MinBy(c => c.Nearest.Distance) is var best
+            ? (best.Face, best.Nearest.Segment, best.Nearest.Fraction, best.Nearest.Point)
+            : default;
+        var normal = face.SmoothNormalAt(segment, fraction, outer ? 1 : 0);
+        var plane = Plane.FromNormal(point, normal);
+        if (from.DistanceTo(to) < 1e-9) return (0, plane);
+        var direction = (to - from).Unitize();
+        var length = face.RulingAt(segment, fraction).Length;
+        return (length * Math.Max(0, direction.Dot(normal)), plane);
+    }
+
+    /// <summary>
+    /// The patch normal blended towards the neighbouring patch over the half segment next to it, so it does not
+    /// jump at sample points.
+    /// </summary>
+    private Vector SmoothNormalAt(int k, double fraction, double along)
+    {
+        var neighbour = fraction < 0.5 ? k - 1 : k + 1;
+        if (neighbour < 0 || neighbour + 1 >= Outer.Count || Outer[neighbour + 1].DistanceTo(Outer[neighbour]) <= 0)
+            return NormalAt(k, along);
+        var weight = Math.Abs(fraction - 0.5);
+        return (NormalAt(k, along) * (1 - weight) + NormalAt(neighbour, along) * weight).Unitize();
+    }
+
+    private static (int Segment, double Fraction, Point Point, double Distance) Nearest(IReadOnlyList<Point> points, Point p)
+    {
+        var best = (Segment: 0, Fraction: 0.0, Point: points[0], Distance: double.PositiveInfinity);
+        for (var k = 0; k + 1 < points.Count; k++)
+        {
+            if (points[k + 1].DistanceTo(points[k]) <= 0) continue;
+            var line = new Line(points[k], points[k + 1]);
+            var f = line.ClosestParameter(p);
+            var q = line.PointAt(f);
+            var distance = q.DistanceTo(p);
+            if (distance < best.Distance) best = (k, f, q, distance);
+        }
+        return best;
+    }
 
     public (int Segment, double Fraction) Locate(double local)
     {
