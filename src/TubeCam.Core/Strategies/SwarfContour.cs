@@ -38,6 +38,18 @@ public sealed record SwarfContour : IStrategy
     /// <summary>Feed rate of the Finishing Pass with its Lead In/Out and overlap (mm/min); null means the Feed Rate.</summary>
     public double? FinishingFeedRate { get; init; }
 
+    /// <summary>How many Tabs are spaced evenly along the outer boundary; ignored when Tab Positions are given.</summary>
+    public int TabCount { get; init; }
+
+    /// <summary>Tabs at the closest points of the outer boundary; when not empty they override Tab Count.</summary>
+    public IReadOnlyList<Point> TabPositions { get; init; } = [];
+
+    /// <summary>Length of tip path over which a Tab keeps its full Tab Height (millimetres).</summary>
+    public double TabWidth { get; init; } = 5;
+
+    /// <summary>Material a Tab leaves above the inner boundary, along the Ruling (millimetres).</summary>
+    public double TabHeight { get; init; } = 1;
+
     public Result<Toolpath> Plan(Cut cut, OperationSettings settings)
     {
         var errors = settings.Validate().ToList();
@@ -46,6 +58,9 @@ public sealed record SwarfContour : IStrategy
         if (!(Overrun >= 0)) errors.Add(ToolpathErrors.Negative("Overrun", Overrun));
         if (FinishingFeedRate is { } finishingFeed && !(finishingFeed > 0))
             errors.Add(ToolpathErrors.NotPositive("Finishing Feed Rate", finishingFeed));
+        if (TabCount < 0) errors.Add(ToolpathErrors.Negative("Tab Count", TabCount));
+        if (!(TabWidth > 0)) errors.Add(ToolpathErrors.NotPositive("Tab Width", TabWidth));
+        if (!(TabHeight > 0)) errors.Add(ToolpathErrors.NotPositive("Tab Height", TabHeight));
         if (errors.Count > 0) return Result<Toolpath>.Failure(errors);
 
         if (cut.Part is not { } part) return Result<Toolpath>.Failure(ToolpathErrors.NoPart);
@@ -58,10 +73,13 @@ public sealed record SwarfContour : IStrategy
         if (FinishingPass && settings.Tool.FluteLength < required - 1e-9)
             return Result<Toolpath>.Failure(ToolpathErrors.FluteTooShortForFinishing(settings.Tool.FluteLength, required));
 
-        var stations = SwarfPasses.Build(cut, chain, settings, this);
+        var tabs = SwarfTabs.Place(chain, settings, this);
+        if (!tabs.HasValue) return Result<Toolpath>.Failure(tabs.Diagnostics);
+
+        var stations = SwarfPasses.Build(cut, chain, settings, this, tabs.Value);
         var entries = new Linker(cut.Tube, settings).Segment(Entries(stations, settings, FinishingFeedRate ?? settings.FeedRate));
         var gouges = GougeCheck.Find(entries.Select(e => e.Plane).ToList(), part, settings.Tool, settings.GougeTolerance);
-        var diagnostics = chainResult.Diagnostics.ToList();
+        var diagnostics = chainResult.Diagnostics.Concat(tabs.Diagnostics).ToList();
         if (gouges.Count > 0) diagnostics.Add(ToolpathErrors.Gouges(gouges));
         return Result<Toolpath>.Success(new Toolpath(entries, settings, [cut], gouges), diagnostics);
     }

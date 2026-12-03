@@ -16,7 +16,8 @@ public abstract class OperationComponent : TubeCamComponent, IGH_VariableParamet
     }
 
     /// <summary>An input added through "+"; <see cref="Create"/> returns a fresh parameter of the right type.</summary>
-    protected sealed record OptionalInput(string Name, string Nickname, string Description, Func<IGH_Param> Create)
+    protected sealed record OptionalInput(
+        string Name, string Nickname, string Description, Func<IGH_Param> Create, GH_ParamAccess Access = GH_ParamAccess.item)
     {
         public static OptionalInput Number(string name, string nickname, string description) =>
             new(name, nickname, description, () => new Param_Number());
@@ -39,6 +40,15 @@ public abstract class OperationComponent : TubeCamComponent, IGH_VariableParamet
         return da.GetData(index, ref value) ? value : fallback;
     }
 
+    /// <summary>The values of the list input <paramref name="name"/>; empty when it is absent or empty.</summary>
+    protected List<T> OptionalList<T>(IGH_DataAccess da, string name)
+    {
+        var values = new List<T>();
+        var index = Params.IndexOfInputParam(name);
+        if (index >= 0) da.GetDataList(index, values);
+        return values;
+    }
+
     public bool CanInsertParameter(GH_ParameterSide side, int index) =>
         side == GH_ParameterSide.Input
         && index == Params.Input.Count
@@ -54,7 +64,7 @@ public abstract class OperationComponent : TubeCamComponent, IGH_VariableParamet
         param.Name = input.Name;
         param.NickName = input.Nickname;
         param.Description = input.Description;
-        param.Access = GH_ParamAccess.item;
+        param.Access = input.Access;
         param.Optional = true;
         return param;
     }

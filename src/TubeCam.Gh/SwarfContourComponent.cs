@@ -28,6 +28,10 @@ public sealed class SwarfContourComponent : OperationComponent
     private const string Overrun = "Overrun";
     private const string FinishingFeedRate = "Finishing Feed Rate";
     private const string LeadLength = "Lead Length";
+    private const string TabCount = "Tab Count";
+    private const string TabPositions = "Tab Positions";
+    private const string TabWidth = "Tab Width";
+    private const string TabHeight = "Tab Height";
 
     private static readonly OptionalInput[] Optionals =
     [
@@ -74,6 +78,14 @@ public sealed class SwarfContourComponent : OperationComponent
             "Feed rate of the Finishing Pass with its Lead In/Out and overlap in mm/min; default Feed Rate"),
         OptionalInput.Number(LeadLength, "LL",
             "Tip travel over which the Finishing Pass blends onto and off the Wall Faces in mm; default tool diameter"),
+        new OptionalInput(TabCount, "TC",
+            "How many Tabs hold the Slug, spaced evenly along the outer boundary clear of Corners and the Lead In; default 0",
+            () => new Param_Integer()),
+        new OptionalInput(TabPositions, "TB",
+            "Tabs at the closest points of the outer boundary; override Tab Count",
+            () => new Param_Point(), GH_ParamAccess.list),
+        OptionalInput.Number(TabWidth, "TW", "Length of tip path over which a Tab keeps its full height in mm; default 5"),
+        OptionalInput.Number(TabHeight, "TH", "Material a Tab leaves above the inner boundary in mm; default 1"),
     ];
 
     public SwarfContourComponent()
@@ -170,6 +182,10 @@ public sealed class SwarfContourComponent : OperationComponent
             WallAllowance = Optional(da, WallAllowance, strategy.WallAllowance),
             Overrun = Optional(da, Overrun, strategy.Overrun),
             FinishingFeedRate = OptionalOrNull(da, FinishingFeedRate),
+            TabCount = Optional(da, TabCount, strategy.TabCount),
+            TabPositions = OptionalList<Point3d>(da, TabPositions).Where(p => p.IsValid).Select(p => RhinoConvert.ToCore(p)).ToList(),
+            TabWidth = Optional(da, TabWidth, strategy.TabWidth),
+            TabHeight = Optional(da, TabHeight, strategy.TabHeight),
         };
         if (!TryGetValue(strategy.Plan(cut.Value, settings), out var toolpath)) return;
         da.SetData(0, new ToolpathGoo(toolpath));
