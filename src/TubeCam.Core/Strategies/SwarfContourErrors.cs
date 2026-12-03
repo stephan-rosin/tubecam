@@ -28,6 +28,6 @@ public static class SwarfContourErrors
 
     public static Diagnostic GougeToleranceBelowSwarfTolerance(double gougeTolerance, double swarfTolerance) =>
         Diagnostic.Warning(
-            $"Gouge Tolerance {Format(gougeTolerance)} mm is below Swarf Tolerance + 0.01 mm " +
-            $"({Format(swarfTolerance + 0.01)} mm), so intended contact with the Wall Faces may be reported as Gouges.");
+            $"Gouge Tolerance {Format(gougeTolerance)} mm is below Swarf Tolerance + {Format(SwarfContour.MinGougeMargin)} mm " +
+            $"({Format(swarfTolerance + SwarfContour.MinGougeMargin)} mm), so intended contact with the Wall Faces may be reported as Gouges.");
 }

@@ -7,10 +7,8 @@ using TubeCam.Rhino;
 namespace TubeCam.Gh;
 
 /// <summary>A <see cref="Tube"/> in Grasshopper, previewed as its contours at both end faces and four lines along each surface.</summary>
-public sealed class TubeGoo : GH_Goo<Tube>, IGH_PreviewData
+public sealed class TubeGoo : WireGoo<Tube>
 {
-    private Curve[]? _wires;
-
     public TubeGoo()
     {
     }
@@ -19,8 +17,6 @@ public sealed class TubeGoo : GH_Goo<Tube>, IGH_PreviewData
         : base(tube)
     {
     }
-
-    public override bool IsValid => Value is not null;
 
     public override string TypeName => "Tube";
 
@@ -42,32 +38,7 @@ public sealed class TubeGoo : GH_Goo<Tube>, IGH_PreviewData
         return false;
     }
 
-    public BoundingBox ClippingBox
-    {
-        get
-        {
-            var box = BoundingBox.Empty;
-            foreach (var wire in Wires()) box.Union(wire.GetBoundingBox(false));
-            return box;
-        }
-    }
-
-    public void DrawViewportWires(GH_PreviewWireArgs args)
-    {
-        foreach (var wire in Wires()) args.Pipeline.DrawCurve(wire, args.Color, args.Thickness);
-    }
-
-    public void DrawViewportMeshes(GH_PreviewMeshArgs args)
-    {
-    }
-
-    private Curve[] Wires()
-    {
-        if (Value is null) return [];
-        return _wires ??= BuildWires(Value);
-    }
-
-    private static Curve[] BuildWires(Tube tube)
+    protected override Curve[] BuildWires(Tube tube)
     {
         var along = RhinoConvert.ToRhino(tube.Frame.XAxis * tube.Length);
         var wires = new List<Curve>();

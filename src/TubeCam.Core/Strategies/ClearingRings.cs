@@ -102,12 +102,12 @@ internal static class ClearingRings
     private static List<PathsD> Components(PathsD paths)
     {
         var outlines = paths.Where(Clipper.IsPositive).Select(p => new PathsD { p }).ToList();
-        foreach (var hole in paths.Where(p => !Clipper.IsPositive(p)))
+        foreach (var island in paths.Where(p => !Clipper.IsPositive(p)))
         {
             var owner = outlines
-                .Where(o => Clipper.PointInPolygon(hole[0], o[0], Precision) != PointInPolygonResult.IsOutside)
+                .Where(o => Clipper.PointInPolygon(island[0], o[0], Precision) != PointInPolygonResult.IsOutside)
                 .MinBy(o => Math.Abs(Clipper.Area(o[0])));
-            owner?.Add(hole);
+            owner?.Add(island);
         }
         return outlines;
     }

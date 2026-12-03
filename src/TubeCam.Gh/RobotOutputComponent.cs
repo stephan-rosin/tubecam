@@ -30,7 +30,8 @@ public sealed class RobotOutputComponent : TubeCamComponent
 
     public RobotOutputComponent()
         : base("Robot Output", "Robot",
-            "Converts a Toolpath into planes, motion types, feeds and speeds for a robot plugin.", "Output")
+            "Converts a Toolpath into planes, motion types, feeds and speeds for a robot plugin. " +
+            "On KUKA set $ADVANCE = 5 and C_DIS at most 0.5 mm so the robot blends the dense points.", "Output")
     {
     }
 

@@ -7,10 +7,8 @@ using TubeCam.Rhino;
 namespace TubeCam.Gh;
 
 /// <summary>A <see cref="Cut"/> in Grasshopper, previewed as the outer and inner boundary of its Wall Faces.</summary>
-public sealed class CutGoo : GH_Goo<Cut>, IGH_PreviewData
+public sealed class CutGoo : WireGoo<Cut>
 {
-    private Curve[]? _wires;
-
     public CutGoo()
     {
     }
@@ -19,8 +17,6 @@ public sealed class CutGoo : GH_Goo<Cut>, IGH_PreviewData
         : base(cut)
     {
     }
-
-    public override bool IsValid => Value is not null;
 
     public override string TypeName => "Cut";
 
@@ -36,31 +32,9 @@ public sealed class CutGoo : GH_Goo<Cut>, IGH_PreviewData
         return $"Cut ({Value.WallFaces.Count} Wall Faces{shape})";
     }
 
-    public BoundingBox ClippingBox
-    {
-        get
-        {
-            var box = BoundingBox.Empty;
-            foreach (var wire in Wires()) box.Union(wire.GetBoundingBox(false));
-            return box;
-        }
-    }
-
-    public void DrawViewportWires(GH_PreviewWireArgs args)
-    {
-        foreach (var wire in Wires()) args.Pipeline.DrawCurve(wire, args.Color, args.Thickness);
-    }
-
-    public void DrawViewportMeshes(GH_PreviewMeshArgs args)
-    {
-    }
-
-    private Curve[] Wires()
-    {
-        if (Value is null) return [];
-        return _wires ??= Value.WallFaces
+    protected override Curve[] BuildWires(Cut cut) =>
+        cut.WallFaces
             .SelectMany(f => new[] { f.Outer, f.Inner })
             .Select(p => (Curve)new PolylineCurve(p.Points.Select(RhinoConvert.ToRhino)))
             .ToArray();
-    }
 }

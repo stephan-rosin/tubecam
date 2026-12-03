@@ -16,7 +16,7 @@ public sealed class Part
     public const double DefaultSearchDistance = 5;
 
     /// <summary>Chord error of the composed Tube surfaces (mm), as for the meshed Brep.</summary>
-    private const double ChordTolerance = 0.005;
+    public const double ChordTolerance = 0.005;
 
     /// <summary>Length of the Tube surface triangles along the axis (mm), so trimming stays local.</summary>
     private const double RingSpacing = 2;

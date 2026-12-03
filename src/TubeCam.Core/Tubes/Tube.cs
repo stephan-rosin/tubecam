@@ -4,7 +4,7 @@ using TubeCam.Core.Geometry;
 namespace TubeCam.Core.Tubes;
 
 /// <summary>
-/// The straight, thick-walled workpiece: an outer and an inner contour swept along a straight axis between two
+/// The straight, thick-walled Tube: an outer and an inner contour swept along a straight axis between two
 /// end faces. Both contours lie on the start end face, in the plane of the <see cref="Frame"/>'s Y and Z.
 /// </summary>
 public sealed class Tube

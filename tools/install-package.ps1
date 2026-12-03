@@ -13,9 +13,13 @@ $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $outDir = Join-Path $root 'artifacts\yak'
 $stage = Join-Path $outDir 'stage'
 
-function Invoke-Native([string] $exe, [string[]] $arguments) {
-    & $exe @arguments
-    if ($LASTEXITCODE -ne 0) { throw "$exe $($arguments -join ' ') failed with exit code $LASTEXITCODE" }
+# Windows PowerShell 5.1 turns native stderr output into a terminating error under 'Stop'; judge by exit code only.
+function Invoke-Native([string] $exe, [string[]] $arguments, [switch] $IgnoreExitCode) {
+    $previous = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try { & $exe @arguments | Out-Host }
+    finally { $ErrorActionPreference = $previous }
+    if (-not $IgnoreExitCode -and $LASTEXITCODE -ne 0) { throw "$exe $($arguments -join ' ') failed with exit code $LASTEXITCODE" }
 }
 
 $version = ([xml](Get-Content (Join-Path $root 'Directory.Build.props'))).Project.PropertyGroup.Version
@@ -44,6 +48,6 @@ Write-Output "Built $($package.FullName)"
 if ($NoInstall) { return }
 
 # Reinstalling the same version is refused, so remove any installed copy first.
-& $Yak uninstall tubecam 2>&1 | Out-Null
+Invoke-Native $Yak @('uninstall', 'tubecam') -IgnoreExitCode
 Invoke-Native $Yak @('install', '--source', $outDir, 'tubecam', $version)
 Write-Output "Installed tubecam $version into Rhino 8. Restart Rhino to load it."
