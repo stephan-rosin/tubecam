@@ -71,7 +71,7 @@ public sealed class StockSimulation
         var tube = cuts[0].Tube;
         for (var i = 0; i < toolpaths.Count; i++)
         {
-            if (toolpaths[i].Cuts.Any(c => !SameTube(c.Tube, tube)))
+            if (toolpaths[i].Cuts.Any(c => !c.Tube.IsSameAs(tube)))
                 return Result<StockSimulation>.Failure(StockErrors.DifferentTube(i));
         }
 
@@ -198,18 +198,4 @@ public sealed class StockSimulation
     }
 
     private static Point Top(ToolStamp stamp) => stamp.Tip + stamp.Axis * stamp.Length;
-
-    private static bool SameTube(Tube a, Tube b)
-    {
-        if (ReferenceEquals(a, b)) return true;
-        const double tolerance = 1e-9;
-        bool Near(Point p, Point q) => p.DistanceTo(q) <= tolerance;
-        bool NearV(Vector u, Vector v) => (u - v).Length <= tolerance;
-        return Near(a.Frame.Origin, b.Frame.Origin)
-            && NearV(a.Frame.XAxis, b.Frame.XAxis)
-            && NearV(a.Frame.YAxis, b.Frame.YAxis)
-            && Math.Abs(a.Length - b.Length) <= tolerance
-            && a.Outer.Sample(16).Zip(b.Outer.Sample(16)).All(p => Near(p.First, p.Second))
-            && a.Inner.Sample(16).Zip(b.Inner.Sample(16)).All(p => Near(p.First, p.Second));
-    }
 }

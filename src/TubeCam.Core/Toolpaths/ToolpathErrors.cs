@@ -34,6 +34,16 @@ public static class ToolpathErrors
             $"Min Point Spacing {Format(given)} mm is below the floor of {Format(PointDensity.SpacingFloor)} mm; " +
             $"{Format(PointDensity.SpacingFloor)} mm is used.");
 
+    public static Diagnostic TabsDoNotFit(int count) =>
+        Diagnostic.Error(
+            $"{count} Tabs do not fit along the Wall Faces clear of the Corners and the Lead In region. " +
+            "Use fewer Tabs, a smaller Tab Width or Tab Positions.");
+
+    public static Diagnostic TabNotClear(Geometry.Point position) =>
+        Diagnostic.Warning(
+            "A Tab Position puts a Tab on a Corner, at a chain end or in the Lead In region; move it along the Wall Faces.",
+            position);
+
     public static Diagnostic NoPart =>
         Diagnostic.Error("The Cut has no Part to check the Toolpath against; take the Cut from the Cut component.");
 

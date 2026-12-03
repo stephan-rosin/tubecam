@@ -103,6 +103,9 @@ public sealed class Part
         return new Part(Soup(kept), p => tube.IsInsideWall(p) && !bodies.Any(b => IsInside(b, p)));
     }
 
+    /// <summary>The Part's surface triangles; the Clearing shadow map evaluates the Part function on them in batch.</summary>
+    internal TriangleMesh Surface => _surface;
+
     /// <summary>Whether the point lies in the Part material.</summary>
     public bool Contains(Point point) => _contains(point);
 
