@@ -23,3 +23,10 @@ desktop.ini
 *.nupkg
 *.yak
 *.gha
+
+# Agent workflow files, kept out of the public repo
+CLAUDE.md
+docs/agents/
+wayfinder/
+work/
+prototypes/

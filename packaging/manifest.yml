@@ -7,7 +7,7 @@ authors:
 description: >
   5-axis milling toolpaths for cuts in straight circular and elliptical tubes,
   ending at Toolpath Planes for KUKA|prc and Robot Components.
-url: https://github.com/stephan-rosin/gh_plugin_5axis_cam
+url: https://github.com/stephan-rosin/tubecam
 keywords:
 - cam
 - milling
