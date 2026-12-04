@@ -19,7 +19,7 @@ to only build), then restart Rhino.
 
 TubeCam emits dense Toolpaths. On a KUKA controller, set `$ADVANCE = 5` and `C_DIS` to at most 0.5 mm so
 approximate positioning can blend consecutive points. Keep I/O and variable writes out of the dense path, since
-they stop the advance run. Background and sources: [research/kuka-point-density.md](research/kuka-point-density.md).
+they stop the advance run.
 
 ## License
 
